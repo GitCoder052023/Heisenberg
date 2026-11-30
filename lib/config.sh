@@ -151,7 +151,7 @@ hb_validate_config() {
   _hb_match HB_REDIS_EVICTION '^(noeviction|allkeys-lru|allkeys-lfu|volatile-lru|volatile-lfu|volatile-ttl|allkeys-random|volatile-random)$' \
     "must be a Redis maxmemory-policy such as noeviction or allkeys-lru"
 
-  for n in HB_APP_READ_ONLY HB_REUSE_TESTED_IMAGE HB_REDIS HB_HSTS; do
+  for n in HB_APP_READ_ONLY HB_REUSE_TESTED_IMAGE HB_REDIS HB_HSTS HB_EDGE; do
     _hb_onoff "${n}"
   done
   _hb_match HB_CI_GATE '^(required|off)$' "must be 'required' or 'off'"
@@ -175,6 +175,12 @@ hb_validate_config() {
   [[ "${HB_READY_MATCH}" != *$'\n'* ]] || _hb_bad "HB_READY_MATCH may not contain newlines"
   _hb_match HB_LABEL_PREFIX '^[a-z0-9]+(\.[a-z0-9-]+)+$' "must be a reverse-DNS prefix such as io.heisenberg"
   _hb_match HB_BRANCH '^[A-Za-z0-9._/-]+$' "must be a branch name"
+  [[ -z "${HB_EDGE_ZONE}" ]] || _hb_match HB_EDGE_ZONE '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' "must be a domain such as example.com"
+  [[ -z "${HB_EDGE_KV_ID}" ]] || _hb_match HB_EDGE_KV_ID '^[a-f0-9]{32}$' "must be the 32-character KV namespace id"
+  _hb_match HB_EDGE_CHECK_MINUTES '^([1-9]|[1-5][0-9])$' "must be 1-59 (minutes between uptime checks)"
+  if [[ "${HB_EDGE}" == "on" && -n "${HB_EDGE_ZONE}" && "${HB_SERVER_NAME}" != *".${HB_EDGE_ZONE}" && "${HB_SERVER_NAME}" != "${HB_EDGE_ZONE}" ]]; then
+    _hb_bad "HB_SERVER_NAME (${HB_SERVER_NAME}) is not in HB_EDGE_ZONE (${HB_EDGE_ZONE})"
+  fi
 
   local p
   for p in HB_ROOT HB_REPO HB_STATE HB_RENDERED HB_ENV_FILE HB_LOG_DIR; do

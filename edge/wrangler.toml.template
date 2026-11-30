@@ -1,0 +1,27 @@
+# Rendered by `hb edge render` for __APP_NAME__. Deploy with: npx wrangler deploy
+name = "hb-__APP_NAME__-edge"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+routes = [
+  { pattern = "__SERVER_NAME__/*", zone_name = "__ZONE__" }
+]
+
+# Create once with:  npx wrangler kv namespace create HB_KV
+# and put the id it prints here.
+[[kv_namespaces]]
+binding = "HB_KV"
+id = "__KV_ID__"
+
+[vars]
+APP_NAME = "__APP_NAME__"
+SERVER_NAME = "__SERVER_NAME__"
+HEALTH_PATH = "__HEALTH_PATH__"
+
+[triggers]
+crons = ["*/__CHECK_MINUTES__ * * * *"]
+
+# Secrets (never in this file):
+#   npx wrangler secret put HB_EDGE_TOKEN        (the value in ~/.heisenberg/<app>/edge.env)
+#   npx wrangler secret put TELEGRAM_BOT_TOKEN   (optional, for uptime alerts)
+#   npx wrangler secret put TELEGRAM_CHAT_ID     (optional)

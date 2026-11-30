@@ -75,3 +75,13 @@ test_no_color_means_no_escape_codes() {
   run "${HB}" --no-color config --check
   assert_not_contains "${OUT}" $'\033'
 }
+
+test_no_shipped_file_is_gitignored() {
+  # lib/defaults.env was once excluded by a '*.env' rule; a clone had no defaults.
+  command -v git >/dev/null || return 0
+  [[ -d "${HB_HOME}/.git" ]] || return 0
+  local ignored
+  ignored="$(cd "${HB_HOME}" && find bin lib stack templates host observability ci-runner examples -type f 2>/dev/null \
+    | git check-ignore --stdin || true)"
+  assert_eq "" "${ignored}" "these files are ignored by .gitignore and would not ship"
+}

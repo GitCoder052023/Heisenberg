@@ -351,8 +351,12 @@ services:
     ports:
       - "127.0.0.1:${HB_GATEWAY_PORT}:8080"
       - "127.0.0.1:${HB_ADMIN_PORT}:8081"
+    # The config DIRECTORY is mounted, never the single nginx.conf file: a
+    # re-render replaces the file (new inode), and a single-file bind mount
+    # keeps showing the container the old one, so a reload would silently
+    # serve stale config. nginx is pointed at the directory copy with -c.
+    command: ["nginx", "-g", "daemon off;", "-c", "/etc/nginx/heisenberg/nginx.conf"]
     volumes:
-      - $(_hb_yq "${HB_RENDERED}/nginx/nginx.conf:/etc/nginx/nginx.conf:ro")
       - $(_hb_yq "${HB_RENDERED}/nginx:/etc/nginx/heisenberg:ro")
     networks:
       - edge
@@ -369,7 +373,7 @@ services:
     cpus: 1.0
     pids_limit: 128
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/nginx-status"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/nginx-status"]
       interval: 10s
       timeout: 3s
       retries: 5

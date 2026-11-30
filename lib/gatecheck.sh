@@ -7,9 +7,8 @@ hb_check_gateway() {
   local out
   if ! out="$("${HB_DOCKER_BIN}" run --rm --network none \
       --add-host "app-blue:127.0.0.1" --add-host "app-green:127.0.0.1" \
-      -v "${HB_RENDERED}/nginx/nginx.conf:/etc/nginx/nginx.conf:ro" \
       -v "${HB_RENDERED}/nginx:/etc/nginx/heisenberg:ro" \
-      --entrypoint nginx "${HB_NGINX_IMAGE}" -t 2>&1)"; then
+      --entrypoint nginx "${HB_NGINX_IMAGE}" -t -c /etc/nginx/heisenberg/nginx.conf 2>&1)"; then
     printf '%s\n' "${out}" | hb_indent >&2
     hb_fail "nginx rejected the rendered gateway config"
   fi

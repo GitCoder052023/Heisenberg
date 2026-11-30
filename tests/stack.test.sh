@@ -229,3 +229,10 @@ test_rate_and_body_limits() {
   assert_contains "${GATEWAY}" "limit_req zone=hb_app burst=20 nodelay;"
   assert_contains "${GATEWAY}" "limit_conn  hb_conn 9;"
 }
+
+test_gateway_mounts_the_config_directory_not_the_file() {
+  _render
+  local nginx; nginx="$(awk '/^  nginx:/{f=1} /^  [a-z-]+:$/ && !/nginx/{f=0} f' <<<"${COMPOSE}")"
+  assert_not_contains "${nginx}" "nginx.conf:/etc/nginx/nginx.conf"
+  assert_contains "${nginx}" '"-c", "/etc/nginx/heisenberg/nginx.conf"'
+}

@@ -1,0 +1,192 @@
+# Finding, loading and validating heisenberg.env.
+# shellcheck shell=bash
+
+# The config file, in order: --config, $HB_CONFIG, ./heisenberg.env.
+hb_find_config() {
+  if [[ -n "${HB_CONFIG:-}" ]]; then
+    printf '%s' "${HB_CONFIG}"
+  elif [[ -f "${PWD}/heisenberg.env" ]]; then
+    printf '%s' "${PWD}/heisenberg.env"
+  else
+    return 1
+  fi
+}
+
+# Loads settings with the precedence: environment > config file > defaults.
+#
+# heisenberg.env holds plain assignments, so sourcing it would let it overwrite
+# a value the operator exported for one run (HB_SOAK_SECONDS=5 hb deploy). The
+# exported HB_* variables are snapshotted first and put back afterwards.
+hb_load_config() {
+  local file="${1:-}" snapshot
+  snapshot="$(export -p | sed -n 's/^declare -x \(HB_[A-Z0-9_]*=\)/export \1/p')"
+  if [[ -n "${file}" ]]; then
+    [[ -f "${file}" ]] || hb_fail "config file not found: ${file}"
+    # shellcheck disable=SC1090
+    source "${file}"
+    HB_CONFIG_FILE="$(cd "$(dirname "${file}")" && pwd)/$(basename "${file}")"
+  else
+    HB_CONFIG_FILE=""
+  fi
+  eval "${snapshot}"
+  # shellcheck source=defaults.env
+  source "${HB_HOME}/lib/defaults.env"
+  if [[ -z "${HB_GITHUB_REPO}" ]]; then
+    HB_GITHUB_REPO="$(hb_github_repo_from_url "${HB_GIT_URL}")"
+  fi
+}
+
+# owner/name from a GitHub clone URL (https or ssh); empty for anything else.
+hb_github_repo_from_url() {
+  local url="$1" path=""
+  case "${url}" in
+    https://github.com/*) path="${url#https://github.com/}" ;;
+    git@github.com:*)     path="${url#git@github.com:}" ;;
+    ssh://git@github.com/*) path="${url#ssh://git@github.com/}" ;;
+    *) return 0 ;;
+  esac
+  path="${path%.git}"
+  path="${path%/}"
+  [[ "${path}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && printf '%s' "${path}"
+  return 0
+}
+
+# Every setting name, in the order defaults.env documents them.
+hb_config_keys() {
+  grep -oE '^HB_[A-Z0-9_]+' "${HB_HOME}/lib/defaults.env" | awk '!seen[$0]++'
+}
+
+hb_print_config() {
+  local key
+  while IFS= read -r key; do
+    printf '%s=%s\n' "${key}" "${!key-}"
+  done < <(hb_config_keys)
+}
+
+# --- Validation -------------------------------------------------------------------
+# Collects every problem rather than stopping at the first, so one run of
+# `hb config --check` tells the operator everything that is wrong.
+HB_CONFIG_ERRORS=()
+
+_hb_bad() { HB_CONFIG_ERRORS+=("$*"); }
+
+_hb_match() {   # name regex message
+  local value="${!1-}"
+  [[ "${value}" =~ $2 ]] || _hb_bad "$1='${value}': $3"
+}
+
+_hb_int() { _hb_match "$1" '^[0-9]+$' "must be a whole number"; }
+
+_hb_port() {
+  local value="${!1-}"
+  if [[ ! "${value}" =~ ^[0-9]+$ ]] || ((value < 1 || value > 65535)); then
+    _hb_bad "$1='${value}': must be a port number between 1 and 65535"
+  fi
+}
+
+_hb_onoff() { _hb_match "$1" '^(on|off)$' "must be 'on' or 'off'"; }
+
+_hb_path_list() {   # every space-separated entry must start with /
+  local name="$1" entry
+  for entry in ${!name-}; do
+    [[ "${entry}" == /* ]] || _hb_bad "${name}: '${entry}' must start with /"
+    [[ "${entry}" =~ ^[A-Za-z0-9/._~-]+$ ]] || _hb_bad "${name}: '${entry}' may contain only letters, digits and / . _ ~ -"
+  done
+}
+
+hb_validate_config() {
+  HB_CONFIG_ERRORS=()
+
+  [[ -n "${HB_APP_NAME}" ]] || _hb_bad "HB_APP_NAME is required"
+  [[ -z "${HB_APP_NAME}" ]] || _hb_match HB_APP_NAME '^[a-z][a-z0-9-]{0,30}[a-z0-9]$' \
+    "2-32 characters: lowercase letters, digits and dashes, starting with a letter"
+  [[ -n "${HB_SERVER_NAME}" ]] || _hb_bad "HB_SERVER_NAME is required (the public hostname, e.g. api.example.com)"
+  [[ -z "${HB_SERVER_NAME}" ]] || _hb_match HB_SERVER_NAME '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$' \
+    "must be a lowercase hostname such as api.example.com"
+
+  _hb_port HB_APP_PORT
+  _hb_port HB_GATEWAY_PORT
+  _hb_port HB_ADMIN_PORT
+  _hb_port HB_TUNNEL_METRICS_PORT
+  _hb_port HB_GRAFANA_PORT
+  _hb_port HB_PROMETHEUS_PORT
+  _hb_port HB_ALERTMANAGER_PORT
+  local dupes
+  dupes="$(printf '%s\n' "${HB_GATEWAY_PORT}" "${HB_ADMIN_PORT}" "${HB_TUNNEL_METRICS_PORT}" \
+    "${HB_GRAFANA_PORT}" "${HB_PROMETHEUS_PORT}" "${HB_ALERTMANAGER_PORT}" | sort | uniq -d | tr '\n' ' ')"
+  [[ -z "${dupes}" ]] || _hb_bad "host ports must all differ; used twice: ${dupes% }"
+
+  _hb_path_list HB_HEALTH_PATH
+  _hb_path_list HB_READY_PATH
+  _hb_path_list HB_HOOK_PATHS
+  _hb_path_list HB_BLOCKED_PREFIXES
+  [[ -n "${HB_APP_METRICS_PATH}" ]] && _hb_path_list HB_APP_METRICS_PATH
+
+  _hb_match HB_RATE '^[0-9]+r/[sm]$' "must look like 50r/s or 600r/m"
+  _hb_match HB_HOOK_RATE '^[0-9]+r/[sm]$' "must look like 20r/s or 600r/m"
+  local n
+  for n in HB_BURST HB_HOOK_BURST HB_CONN_LIMIT HB_IMAGE_KEEP HB_HEALTH_ATTEMPTS \
+           HB_WARMUP_PROBES HB_WARMUP_SECONDS HB_SOAK_SECONDS HB_SOAK_PROBES HB_SOAK_MAX_5XX \
+           HB_LOCK_WAIT_SECONDS HB_WATCH_INTERVAL HB_SETTLE_SECONDS HB_CI_MAX_WAIT_MINUTES \
+           HB_DOCTOR_MIN_FREE_GB HB_APP_PIDS_LIMIT HB_HOST_RESERVE_CPUS \
+           HB_LOG_RETENTION_DAYS HB_METRICS_RETENTION_DAYS; do
+    _hb_int "${n}"
+  done
+  [[ "${HB_IMAGE_KEEP}" =~ ^[0-9]+$ ]] && ((HB_IMAGE_KEEP < 2)) && \
+    _hb_bad "HB_IMAGE_KEEP='${HB_IMAGE_KEEP}': keep at least 2 images, or a rollback has nowhere to go"
+  [[ "${HB_WATCH_INTERVAL}" =~ ^[0-9]+$ ]] && ((HB_WATCH_INTERVAL < 30)) && \
+    _hb_bad "HB_WATCH_INTERVAL='${HB_WATCH_INTERVAL}': poll no more often than every 30 seconds"
+
+  _hb_match HB_APP_CPUS '^[0-9]+(\.[0-9]+)?$' "must be a number of CPUs such as 2 or 1.5"
+  _hb_match HB_APP_CPUS_MIN '^[0-9]+(\.[0-9]+)?$' "must be a number of CPUs such as 0.5"
+  if [[ "${HB_APP_CPUS}" =~ ^[0-9]+(\.[0-9]+)?$ && "${HB_APP_CPUS_MIN}" =~ ^[0-9]+(\.[0-9]+)?$ ]] \
+     && awk -v a="${HB_APP_CPUS_MIN}" -v b="${HB_APP_CPUS}" 'BEGIN { exit !(a > b) }'; then
+    _hb_bad "HB_APP_CPUS_MIN (${HB_APP_CPUS_MIN}) is above HB_APP_CPUS (${HB_APP_CPUS})"
+  fi
+  local m
+  for m in HB_APP_MEMORY HB_APP_TMPFS_SIZE HB_MAX_BODY HB_REDIS_MEMORY_LIMIT; do
+    _hb_match "${m}" '^[0-9]+[kmg]$' "must be a size such as 512m or 2g"
+  done
+  _hb_match HB_REDIS_MAX_MEMORY '^[0-9]+(kb|mb|gb)$' "must be a Redis size such as 256mb"
+
+  for n in HB_APP_READ_ONLY HB_REUSE_TESTED_IMAGE HB_REDIS HB_HSTS; do
+    _hb_onoff "${n}"
+  done
+  _hb_match HB_CI_GATE '^(required|off)$' "must be 'required' or 'off'"
+  _hb_match HB_INCIDENTS '^(github|off)$' "must be 'github' or 'off'"
+  if [[ "${HB_CI_GATE}" == "required" ]]; then
+    [[ -n "${HB_CI_CHECK_NAME}" ]] || _hb_bad "HB_CI_GATE=required needs HB_CI_CHECK_NAME (the GitHub check that must pass)"
+    [[ -n "${HB_GITHUB_REPO}" ]] || _hb_bad "HB_CI_GATE=required needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
+  fi
+  [[ "${HB_INCIDENTS}" != "github" || -n "${HB_GITHUB_REPO}" ]] || \
+    _hb_bad "HB_INCIDENTS=github needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
+  [[ -z "${HB_GITHUB_REPO}" ]] || _hb_match HB_GITHUB_REPO '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' "must be owner/name"
+
+  _hb_match HB_SUBNET '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$' "must be an IPv4 CIDR such as 172.28.0.0/16"
+  _hb_match HB_ALLOWED_METHODS '^[A-Z]+( [A-Z]+)*$' "must be upper-case HTTP methods separated by spaces"
+  [[ -z "${HB_SECURITY_CONTACT}" ]] || _hb_match HB_SECURITY_CONTACT '^[^@[:space:]"]+@[^@[:space:]"]+\.[a-z]{2,}$' "must be an email address"
+  [[ "${HB_CSP}" != *'"'* && "${HB_CSP}" != *$'\n'* ]] || _hb_bad "HB_CSP may not contain double quotes or newlines"
+  [[ "${HB_READY_MATCH}" != *$'\n'* ]] || _hb_bad "HB_READY_MATCH may not contain newlines"
+  _hb_match HB_LABEL_PREFIX '^[a-z0-9]+(\.[a-z0-9-]+)+$' "must be a reverse-DNS prefix such as io.heisenberg"
+  _hb_match HB_BRANCH '^[A-Za-z0-9._/-]+$' "must be a branch name"
+
+  local p
+  for p in HB_ROOT HB_REPO HB_STATE HB_RENDERED HB_ENV_FILE HB_LOG_DIR; do
+    [[ "${!p}" == /* ]] || _hb_bad "${p}='${!p}': must be an absolute path"
+    [[ "${!p}" != *' '* ]] || _hb_bad "${p}='${!p}': may not contain spaces (Docker bind mounts and launchd break on them)"
+  done
+
+  ((${#HB_CONFIG_ERRORS[@]} == 0))
+}
+
+# Validates and stops with every problem listed.
+hb_require_valid_config() {
+  if ! hb_validate_config; then
+    {
+      printf '\n%serror:%s the configuration is not valid%s\n' "${HB_RED}" "${HB_RESET}" \
+        "${HB_CONFIG_FILE:+ (${HB_CONFIG_FILE})}"
+      printf '    - %s\n' "${HB_CONFIG_ERRORS[@]}"
+    } >&2
+    exit 1
+  fi
+}

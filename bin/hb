@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Heisenberg: production-grade self-hosting for a backend on your own Mac.
+# `hb help` lists the commands. `heisenberg` is a long alias for this script.
+set -euo pipefail
+
+# Resolve the install directory through any chain of symlinks (Homebrew links
+# bin/hb into its prefix; `heisenberg` links to `hb`). Not `readlink -f`: older
+# macOS releases do not have it.
+_hb_src="${BASH_SOURCE[0]}"
+while [[ -L "${_hb_src}" ]]; do
+  _hb_dir="$(cd -P "$(dirname "${_hb_src}")" && pwd)"
+  _hb_src="$(readlink "${_hb_src}")"
+  [[ "${_hb_src}" == /* ]] || _hb_src="${_hb_dir}/${_hb_src}"
+done
+HB_HOME="$(cd -P "$(dirname "${_hb_src}")/.." && pwd)"
+export HB_HOME
+unset _hb_src _hb_dir
+
+# shellcheck source=../lib/core.sh
+source "${HB_HOME}/lib/core.sh"
+# shellcheck source=../lib/config.sh
+source "${HB_HOME}/lib/config.sh"
+# shellcheck source=../lib/cli.sh
+source "${HB_HOME}/lib/cli.sh"
+
+hb_main "$@"

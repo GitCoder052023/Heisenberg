@@ -16,6 +16,9 @@
 # hb-help:
 # hb-help:      pause    stop deploying pushes until resume (deploys by hand still work)
 # hb-help:      resume
+# hb-help:
+# hb-help:    With HB_RUNNERS=on, every poll (paused or not) also runs
+# hb-help:    `hb runners autoscale` first.
 
 hb_use state lock compose checkout github gates incident
 
@@ -67,6 +70,14 @@ cmd_watch() {
   esac
 
   hb_flush_incidents 2>&1 | _log_lines
+
+  # CI runners follow GitHub's queue every poll -- before the checks below, so
+  # they still come and go while auto-deploy is paused or offline, which is
+  # exactly when someone is pushing a fix and waiting on CI.
+  if [[ "${HB_RUNNERS}" == "on" ]]; then
+    hb_use runners
+    hb_runners_autoscale 2>&1 | _log_lines || true
+  fi
 
   if hb_autodeploy_paused; then _log "paused; skipping"; return 0; fi
   if [[ -f "${HB_STATE}/offline" ]]; then _log "offline (hb pause); skipping"; return 0; fi

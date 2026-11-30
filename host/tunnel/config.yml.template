@@ -1,0 +1,40 @@
+# ==============================================================================
+# Heisenberg -- Cloudflare Tunnel for __APP_NAME__
+# ==============================================================================
+# Rendered by `hb tunnel setup`. Do not edit in place.
+#
+# cloudflared dials OUT to Cloudflare and keeps the connection open; replies
+# ride back down it. That is why this Mac needs no port forwarding, no static
+# IP and no open inbound port, and why its home address never appears in DNS.
+# ==============================================================================
+
+tunnel: __TUNNEL_ID__
+credentials-file: __CREDENTIALS_FILE__
+
+# Local-only metrics (hb status, hb verify, the observability stack).
+metrics: 127.0.0.1:__METRICS_PORT__
+
+loglevel: info
+transport-loglevel: warn
+
+# Reach Cloudflare's edge over IPv4. Home networks often have IPv6 addresses
+# but no working IPv6 route; cloudflared then keeps dialling over IPv6, loses
+# every connection, and the site answers Cloudflare error 1033 until restarted.
+edge-ip-version: "4"
+
+originRequest:
+  # The origin is a loopback socket; anything slow there means nginx is wedged.
+  connectTimeout: 10s
+  tlsTimeout: 10s
+  tcpKeepAlive: 30s
+  keepAliveConnections: 32
+  keepAliveTimeout: 90s
+  # httpHostHeader is deliberately NOT set: cloudflared forwards the caller's
+  # Host, so nginx's server_name check stays real and anything addressed to a
+  # name we do not serve gets its connection closed (444).
+
+ingress:
+  - hostname: __SERVER_NAME__
+    service: http://127.0.0.1:__GATEWAY_PORT__
+  # Catch-all, required by cloudflared: refuse anything not matched above.
+  - service: http_status:404

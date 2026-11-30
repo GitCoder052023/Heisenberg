@@ -1,0 +1,8 @@
+# Heisenberg pf anchor for __APP_NAME__ -- rendered by `hb firewall apply`.
+#
+# Belt and braces. Every published port is already bound to 127.0.0.1, so
+# nothing here is reachable from the network today. This latches that: if a
+# future edit ever dropped a 127.0.0.1: prefix, Docker (which publishes from
+# inside its VM, past the macOS application firewall) would expose the port
+# without any warning. pf filters by port at packet level, so it still holds.
+block drop in quick on ! lo0 proto { tcp udp } from any to any port { __PORTS__ }

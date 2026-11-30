@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Heisenberg: auto-deploy poll for __APP_NAME__ (hb watch). Rendered by hb agents install. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>__LABEL__</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>__HB_BIN__</string>
+        <string>--no-color</string>
+        <string>--config</string>
+        <string>__CONFIG_FILE__</string>
+        <string>watch</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>__PATH__</string>
+    </dict>
+    <!-- A periodic job: "not running" between polls is normal. -->
+    <key>StartInterval</key>
+    <integer>__INTERVAL__</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <false/>
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>StandardOutPath</key>
+    <string>__LOG_DIR__/watch.log</string>
+    <key>StandardErrorPath</key>
+    <string>__LOG_DIR__/watch.log</string>
+</dict>
+</plist>

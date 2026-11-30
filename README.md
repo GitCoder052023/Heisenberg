@@ -1,55 +1,200 @@
 # Heisenberg
 
-**Production-grade self-hosting for your backend on a Mac you already own — for the
-months when you have few users and no reason to pay for a cloud server.**
+**Production-grade self-hosting for your backend, on a Mac you already own.**
 
-Heisenberg runs a Dockerised backend on a Mac (Apple Silicon) behind a Cloudflare
-Tunnel and gives it what a real production setup has:
-
-- **Nothing exposed.** The Mac dials *out* to Cloudflare. No open ports, no static
-  IP, your home address never appears in DNS. Only the gateway publishes a port,
-  and only on `127.0.0.1`.
-- **Zero-downtime blue/green deploys.** The new version starts beside the old one,
-  is health-checked, warmed up and smoke-tested, then traffic switches. A bad
-  release rolls itself back and opens a GitHub issue.
-- **Deploys gated on CI.** Ship a commit only when its CI check passed, and run
-  the exact image CI tested.
-- **A hardened gateway.** nginx with real-client-IP handling, rate limits, host
-  and method allow-lists, body caps and security headers.
-- **Shares the machine politely.** A resource governor gives the backend whatever
-  CPU the person at the keyboard is not using.
-- **Monitoring and alerts.** Prometheus, Loki, Grafana and Alertmanager → Telegram,
-  with alert rules and dashboards included.
-- **Optional on-demand CI runners** on the same Mac, started only when GitHub has
-  work queued, and stopped when it doesn't.
-
-It is extracted from the setup that runs a real SaaS backend in production, along
-with its tests and the list of bugs it has already caused (and how each was fixed).
-
-## The command
+Early on, a startup's backend fits on one machine and a cloud bill is money
+better spent elsewhere. Heisenberg runs your Dockerised backend on a Mac behind
+a Cloudflare Tunnel, with the parts of a real production setup that usually
+come later: zero-downtime deploys that roll themselves back, a hardened gateway,
+deploys gated on CI, monitoring and alerts. When you outgrow the Mac, the same
+deploy model moves with you to a server.
 
 ```bash
-hb init        # write heisenberg.env and an env-file template
-hb doctor      # check Docker, disk, binaries, power settings
-hb deploy      # blue/green deploy of the latest passing commit
-hb rollback    # back to the previous image in seconds
-hb status      # what is live, and does it match git
-hb pause       # planned downtime: tunnel off, monitor told
+hb init          # describe your app in heisenberg.env
+hb doctor        # is this Mac ready?
+hb tunnel setup  # api.example.com -> this Mac, no open ports
+hb deploy        # build, prove, cut over, watch, or roll back
 ```
 
 `hb` is short for Heisenberg; `heisenberg` works too.
 
-## When to use it, and when to stop
+---
 
-Use it while your users fit on one machine and some downtime is acceptable. Move
-to a cloud server when you need redundancy, a data-centre uplink, or a backend
-that sits next to your database. Heisenberg's deploy model is built to move with you
-(see `docs/`).
+## What you get
 
-## Status
+- **Nothing exposed.** The Mac dials out to Cloudflare, so there are no open
+  ports, no static IP, and your home address never appears in DNS. Only the
+  gateway publishes a port, and only on `127.0.0.1`.
+- **Zero-downtime blue/green deploys.** The new version starts beside the old
+  one and has to answer ready, stay ready, pass a smoke test after cutover and
+  survive a soak with synthetic traffic. If any gate fails, traffic moves back
+  to the old version, which is still running, and an incident report is filed.
+  The end-to-end suite sends hundreds of requests through a live cutover and
+  expects none to fail.
+- **Deploys gated on CI**, shipping the exact image CI tested when it can.
+- **Auto-deploy.** A launchd agent polls your branch, waits for CI, lets a
+  burst of pushes settle, deploys, and keeps watching the new release.
+- **A hardened gateway.** nginx with the real client IP (trusted only from the
+  tunnel's path), rate limits, a stricter class for webhooks, method and host
+  allow-lists, body caps, security headers, and readiness/metrics kept off the
+  public side.
+- **Locked-down containers.** Read-only root filesystems, all capabilities
+  dropped, no privilege escalation, CPU, memory and process caps, a private
+  network for Redis.
+- **An env policy** (`require NODE_ENV`, `forbid-match DATABASE_URL localhost`,
+  ...) checked before every deploy and again inside the container at every
+  start, so production never boots with development settings.
+- **Shares the Mac politely.** A resource governor gives the backend whatever
+  CPU the person at the keyboard isn't using.
+- **Planned downtime.** `hb pause` takes the backend offline on purpose. With
+  the optional edge Worker, visitors get a clean 503 with Retry-After instead
+  of an error page, and the uptime check knows not to alert.
+- **Monitoring.** Prometheus, Loki, Grafana and Alertmanager → Telegram, with
+  alert rules and dashboards (`hb obs`).
+- **Free CI.** Optional self-hosted GitHub Actions runners on the same Mac,
+  started only while GitHub has work queued (`hb runners`).
 
-Pre-release. See [PLAN.md](PLAN.md) for the roadmap to v0.1.
+## Requirements
+
+- A Mac with Apple Silicon running macOS 14 or later (Intel Macs should work but are untested)
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- A domain on [Cloudflare](https://www.cloudflare.com/) (the free plan is enough) and `cloudflared`
+- Your backend as a Docker image (see [the app contract](#the-app-contract))
+- Optional: `gh` (CI gate, incident issues), `node` (resource governor)
+
+```bash
+brew install cloudflared gh node
+```
+
+## Install
+
+```bash
+git clone https://github.com/GitCoder052023/Heisenberg.git ~/.local/heisenberg
+mkdir -p ~/.local/bin && ln -s ~/.local/heisenberg/bin/hb ~/.local/bin/hb
+# make sure ~/.local/bin is on your PATH, then:
+hb version
+```
+
+To update: `git -C ~/.local/heisenberg pull`.
+
+## Quick start
+
+In your app's repository:
+
+```bash
+hb init                       # writes heisenberg.env, and ~/.heisenberg/<app>/app.env for secrets
+$EDITOR ~/.heisenberg/<app>/app.env
+hb doctor                     # fix anything it marks FAIL
+hb deploy                     # the first deploy builds and starts everything
+cloudflared tunnel login      # once: pick your domain in the browser
+hb tunnel setup               # creates the tunnel and the DNS record
+hb agents install             # keeps the tunnel, auto-deploy and governor running
+hb verify                     # checks the whole path from the internet to your app
+```
+
+The full walkthrough is in [docs/quickstart.md](docs/quickstart.md), and
+[examples/hello-node](examples/hello-node) is a complete minimal app.
+
+## The app contract
+
+Heisenberg hosts any HTTP backend packaged as a Docker image that:
+
+1. listens on one port inside the container (`HB_APP_PORT`);
+2. answers `GET /health` while the process is up, and `GET /ready` with 2xx
+   once it can serve (database reachable and so on);
+3. takes its configuration from environment variables;
+4. shuts down cleanly on `SIGTERM`.
+
+That's all. Your app can use Redis (Heisenberg can run a private one), any
+hosted database, and any outside APIs.
+
+## How it works
+
+```
+ visitor --https--> Cloudflare edge (TLS, WAF, DDoS)  - - optional edge Worker
+                          ^
+                          |  outbound tunnel, dialled by cloudflared on the Mac
+                          v
+ +----------------------------- your Mac -------------------------------+
+ |  cloudflared --> 127.0.0.1:8090                                       |
+ |                    |                                                  |
+ |   +------ compose project hb-<app> -----------------------------+     |
+ |   |  nginx  (the only published port, on loopback)              |     |
+ |   |    +--> app-blue   <- live                                  |     |
+ |   |    +--> app-green  <- the next release, proved before cutover|    |
+ |   |  redis  (optional; internal network, nothing published)     |     |
+ |   +-------------------------------------------------------------+     |
+ |  launchd agents: tunnel, watcher (auto-deploy), governor              |
+ +-----------------------------------------------------------------------+
+```
+
+More in [docs/architecture.md](docs/architecture.md); every deploy gate is
+explained in [docs/deploys.md](docs/deploys.md).
+
+## Commands
+
+| | |
+| --- | --- |
+| `hb init` | Create `heisenberg.env` and the secrets file |
+| `hb doctor` | Check the Mac: Docker and its VM size, disk, tools, ports, power, tunnel |
+| `hb config` | Show or `--check` the resolved settings |
+| `hb policy` | Check the secrets file against its env policy |
+| `hb render` | Render the stack's config and `--check` it with real nginx and compose |
+| `hb deploy` | Ship a commit through every gate, or roll back on failure |
+| `hb rollback` | Back to the previous release in seconds, no rebuild |
+| `hb status` | What is live, is it healthy, does it match git |
+| `hb logs` | App, gateway or Redis logs |
+| `hb watch` | One auto-deploy poll (run by launchd); `pause` / `resume` auto-deploy |
+| `hb tunnel` | Set up and inspect the Cloudflare Tunnel |
+| `hb agents` | Install, remove or inspect the launchd agents |
+| `hb verify` | End-to-end check from the internet to the app |
+| `hb pause` / `hb resume` | Planned downtime |
+| `hb edge` | The optional Cloudflare Worker |
+| `hb obs` | The monitoring stack |
+| `hb runners` | On-demand self-hosted CI runners |
+| `hb firewall` | Optional pf anchor latching the published ports shut |
+| `hb harden` | Show (and with `--apply`, set) server-friendly macOS settings |
+
+`hb help <command>` explains any of them.
+
+## Configuration
+
+One file, `heisenberg.env`, in your repository: plain `KEY=value` lines and
+safe to commit. Secrets live outside any repository, in
+`~/.heisenberg/<app>/app.env` (mode 600). Every setting, its default and the
+reason for it is in [lib/defaults.env](lib/defaults.env); `hb config` prints
+what is in effect. Environment variables override the file, so
+`HB_SOAK_SECONDS=10 hb deploy` works for one run.
+
+## Security
+
+The model, and what Heisenberg does and does not protect against, is in
+[docs/security.md](docs/security.md). To report a vulnerability, see
+[SECURITY.md](SECURITY.md).
+
+## Know the limits
+
+Heisenberg is honest about what one Mac can be:
+
+- **One machine, no redundancy.** A dead disk or a long power cut is an outage.
+  Keep your data in a managed database, or back it up.
+- **The backend is offline while the Mac sleeps or is off.** Use `hb pause`
+  when that is planned.
+- **After a reboot, Docker Desktop starts only once someone logs in**, and with
+  FileVault on, macOS cannot log in by itself.
+- **A home uplink is slow outbound.** Every response travels through it.
+- **A fanless laptop slows down under sustained load.** Size from a load test,
+  not from the core count.
+- **Distance to your database adds latency to every query.** That, more than
+  CPU, is usually what tells you it is time to move to a server next to it.
+
+## Contributing
+
+Issues and pull requests are welcome; start with
+[CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). The plan ahead is in
+[ROADMAP.md](ROADMAP.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)

@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Offline suites (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bash syntax
+        run: |
+          for f in bin/hb lib/*.sh lib/commands/*.sh tests/*.sh tests/lib/*.sh tests/e2e/*.sh; do
+            /bin/bash -n "$f"
+          done
+          /bin/sh -n stack/guard/hb-guard.sh
+      - name: Test suites (stock /bin/bash 3.2)
+        run: /bin/bash tests/run.sh
+      - name: Governor policy and edge worker
+        run: |
+          node --test host/governor/policy.test.mjs
+          node --check edge/worker.js
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install shellcheck
+      - name: Errors (blocking)
+        run: shellcheck -x -S error -s bash bin/hb lib/*.sh lib/commands/*.sh tests/run.sh tests/e2e/run.sh
+      - name: Warnings (report only)
+        continue-on-error: true
+        run: shellcheck -x -S warning -s bash bin/hb lib/*.sh lib/commands/*.sh

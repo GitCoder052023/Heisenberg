@@ -1,0 +1,97 @@
+# Contributing to Heisenberg
+
+Thanks for helping. Heisenberg is small on purpose, and every line in it is
+there because something broke without it. Contributions that keep it that way
+are very welcome.
+
+## Before you start
+
+- **Bugs:** open an issue with `hb version`, `hb doctor` output (redact
+  anything private), what you ran and what happened.
+- **Features:** open an issue first. A short discussion saves a long review.
+- **Security issues:** never in public. See [SECURITY.md](SECURITY.md).
+
+## Development setup
+
+```bash
+git clone https://github.com/GitCoder052023/Heisenberg.git
+cd Heisenberg
+tests/run.sh                 # offline suites, ~1 minute, no Docker needed
+tests/e2e/run.sh             # real Docker end to end, ~5 minutes
+```
+
+The offline suites stub every external tool. The end-to-end suite builds and
+deploys `examples/hello-node` in its own compose project, ports and subnet, and
+removes everything it created when it finishes.
+
+## How the code is laid out
+
+| Path | What |
+| --- | --- |
+| `bin/hb` | Entry point. Resolves the install directory, loads `core`, `config`, `cli` |
+| `lib/core.sh` | Output, the `hb_use` module loader, templates, small utilities |
+| `lib/defaults.env` | **Every setting, its default and why.** The reference |
+| `lib/config.sh` | Loading (env > heisenberg.env > defaults) and validation |
+| `lib/cli.sh` | The dispatcher; commands are discovered from `lib/commands/` |
+| `lib/commands/<name>.sh` | One file per command, with a header the dispatcher reads |
+| `lib/*.sh` | One module per concern (`state`, `lock`, `compose`, `gateway`, `probe`, `gates`, ...) |
+| `stack/`, `host/`, `edge/`, `observability/`, `ci-runner/` | Templates and assets |
+| `tests/*.test.sh` | Offline suites; `tests/e2e/` the real one |
+
+## Rules the code follows
+
+1. **Runs on a stock Mac.** Bash 3.2 and BSD userland: no associative arrays,
+   no `mapfile`, no `${var,,}`; expand possibly-empty arrays as
+   `${a[@]+"${a[@]}"}`. Node is used only by the governor.
+2. **One module, one concern.** A module declares what it needs with
+   `hb_use`; commands never `source` libraries directly. Tests enforce this.
+3. **Comments say why.** Most of them record a failure that already happened.
+   Keep them accurate when you change the code.
+4. **Validate input, quote everything.** Settings are validated in
+   `lib/config.sh` before any command runs. Values written into config files are
+   escaped for that format (`_hb_yq` for compose, `hb_render_template` for sed).
+5. **Never print secrets.** Report variable names, not values. Incident logs go
+   through `hb_redact`.
+6. **Fail safe.** When unsure, refuse and say how to fix it. A gate that cannot
+   decide (GitHub unreachable, say) never counts as a pass.
+7. **Tests with every change.** New behaviour gets a test; a bug fix gets the
+   test that would have caught it. No sleeps to paper over races: wait for an
+   observable state instead.
+
+## Adding a command
+
+Create `lib/commands/<name>.sh`:
+
+```bash
+# hb-command: example
+# hb-summary: One line for hb help
+# hb-config:  required          # or optional / none
+# hb-usage:   hb example [--flag]
+# hb-help:    Longer help, as many lines as needed.
+
+hb_use state compose
+
+cmd_example() {
+  ...
+}
+```
+
+`hb help` picks it up automatically; `tests/cli.test.sh` checks the header.
+
+## Adding a setting
+
+Add it to `lib/defaults.env` with a comment saying what it does and why the
+default is what it is, validate it in `hb_validate_config`, and add a test in
+`tests/config.test.sh` for a bad value.
+
+## Pull requests
+
+- One topic per pull request; small is good.
+- `tests/run.sh` passes. If you touched deploys, the gateway or the stack, run
+  `tests/e2e/run.sh` too and say so in the description.
+- Explain the why in the description and, where it is not obvious, in a comment.
+- Commit messages: a short imperative summary (`fix(gateway): ...`,
+  `feat(deploy): ...`), then the reason.
+
+By contributing you agree that your contributions are licensed under the
+[MIT License](LICENSE).

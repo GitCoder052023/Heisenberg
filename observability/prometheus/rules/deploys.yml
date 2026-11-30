@@ -1,0 +1,40 @@
+# ==============================================================================
+# Heisenberg -- releases, incidents and planned downtime
+# ==============================================================================
+# Read from the state directory (HB_STATE) by state-probe, which writes what hb
+# deploy, hb rollback, hb pause and the watcher leave there as hb_* gauges.
+# ==============================================================================
+
+groups:
+  - name: deploys
+    rules:
+      # Every failed release leaves a report in incidents/. A count that grew
+      # in the last 15 minutes is a new one. No sample 15 minutes ago (the stack
+      # just started) means no alert: old reports are not news.
+      - alert: ReleaseFailed
+        expr: hb_incident_reports - (hb_incident_reports offset 15m) > 0
+        labels: { severity: warning, incident: deploy }
+        annotations:
+          summary: "A release failed a gate"
+          description: "hb deploy wrote an incident report. It rolled back if it could; if the app is down too, the critical alerts say so."
+          first_response: "hb status lists failed releases ; the report is the newest file in incidents/ under HB_STATE. After a fix: hb deploy"
+
+      - alert: IncidentReportsQueued
+        expr: hb_incident_reports_queued > 0
+        for: 30m
+        labels: { severity: warning, incident: deploy }
+        annotations:
+          summary: "{{ $value }} incident reports are waiting to be filed on GitHub"
+          description: "HB_INCIDENTS=github could not open the issues; the watcher retries every poll."
+          first_response: "gh auth status ; the reports are in incidents/pending/ under HB_STATE."
+
+      # Planned downtime (hb pause) stops the tunnel on purpose. This alert
+      # mutes the app and edge alerts that follow from it (alertmanager.yml)
+      # and reminds, every 12 hours, that the backend is still paused.
+      - alert: PlannedDowntime
+        expr: hb_planned_downtime == 1
+        labels: { severity: warning, incident: downtime }
+        annotations:
+          summary: "The backend is paused (planned downtime)"
+          description: "hb pause took it offline. App and edge alerts are muted until hb resume."
+          first_response: "hb resume when the work is done."

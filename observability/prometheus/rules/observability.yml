@@ -1,0 +1,40 @@
+# ==============================================================================
+# Heisenberg -- the observability stack watching itself
+# ==============================================================================
+
+groups:
+  - name: observability
+    rules:
+      # The app's own metrics endpoint has AppMetricsUnavailable instead.
+      - alert: ScrapeTargetDown
+        expr: up{job!="app"} == 0
+        for: 5m
+        labels: { severity: warning, incident: observability }
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }}"
+          description: "Its panels are blank and the alerts that read it are blind."
+          first_response: "hb obs status ; hb obs logs <service>"
+
+      - alert: LogsDropped
+        expr: sum(increase(loki_write_dropped_entries_total[15m])) > 0
+        labels: { severity: warning, incident: observability }
+        annotations:
+          summary: "Alloy dropped {{ $value | humanize }} log lines"
+          description: "Loki refused them or could not be reached; they are lost from the log store. On the very first start this can fire once for lines older than Loki accepts."
+          first_response: "hb obs logs loki ; hb obs logs alloy"
+
+      - alert: AlertNotificationsFailing
+        expr: sum(increase(alertmanager_notifications_failed_total[15m])) > 0
+        labels: { severity: warning, incident: observability }
+        annotations:
+          summary: "Alertmanager could not deliver to Telegram"
+          description: "If this reaches you, delivery recovered; check what was missed in Alertmanager's UI."
+          first_response: "hb obs logs alertmanager ; a 401 means the bot token changed (HB_OBS_ENV_FILE, then hb obs up)."
+
+      - alert: PrometheusRuleFailures
+        expr: sum(increase(prometheus_rule_evaluation_failures_total[10m])) > 0
+        labels: { severity: warning, incident: observability }
+        annotations:
+          summary: "Some alert rules are failing to evaluate"
+          description: "An alert that cannot evaluate cannot fire."
+          first_response: "Prometheus UI -> Status -> Rule health."

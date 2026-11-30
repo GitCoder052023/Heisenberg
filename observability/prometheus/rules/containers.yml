@@ -1,0 +1,69 @@
+# ==============================================================================
+# Heisenberg -- the app stack's containers (cAdvisor)
+# ==============================================================================
+# prometheus.yml labels every container stack="app" (the app stack) or
+# stack="obs" (this one) and drops everything else on the host. Both app
+# colours are service="app"; which one it is sits in `color`.
+# ==============================================================================
+
+groups:
+  - name: containers
+    rules:
+      # Only one colour runs at a time (two, briefly, during a cutover), so
+      # "missing" means neither does. Guarded on cAdvisor being up, or its own
+      # outage would read as every container missing at once.
+      - alert: ContainerMissing
+        expr: absent(container_memory_working_set_bytes{stack="app", service="app"}) and on() (up{job="cadvisor"} == 1)
+        for: 2m
+        labels: { severity: critical, incident: app, service: app }
+        annotations:
+          summary: "No app container is running"
+          description: "Neither app-blue nor app-green has been running for 2 minutes."
+          first_response: "hb status ; hb logs app --tail 80. Never start a colour by hand: hb deploy and hb rollback own that."
+
+      - alert: ContainerMissing
+        expr: absent(container_memory_working_set_bytes{stack="app", service="nginx"}) and on() (up{job="cadvisor"} == 1)
+        for: 2m
+        labels: { severity: critical, incident: app, service: nginx }
+        annotations:
+          summary: "The gateway container is not running"
+          description: "Nothing serves the tunnel's origin, so every request fails."
+          first_response: "hb status ; hb logs gateway --tail 50"
+
+      # Same container id, new start time: Docker restarted it after a crash.
+      # A deploy creates a new container instead, so it does not trip this.
+      - alert: ContainerRestarted
+        expr: changes(container_start_time_seconds{stack="app"}[10m]) > 0
+        labels: { severity: warning, incident: app }
+        annotations:
+          summary: "{{ $labels.name }} restarted"
+          description: "Docker restarted the container in the last 10 minutes."
+          first_response: "docker logs {{ $labels.name }} --since 15m | tail -50 ; Grafana -> Heisenberg Logs, around the restart."
+
+      - alert: ContainerCrashLooping
+        expr: changes(container_start_time_seconds{stack="app"}[15m]) >= 3
+        labels: { severity: critical, incident: app }
+        annotations:
+          summary: "{{ $labels.name }} is crash-looping"
+          description: "{{ $value }} restarts in 15 minutes."
+          first_response: "docker logs {{ $labels.name }} --tail 80. If the env policy guard is on, it names the value it rejects."
+
+      - alert: ContainerOomKilled
+        expr: increase(container_oom_events_total{stack="app"}[10m]) > 0
+        labels: { severity: critical, incident: app }
+        annotations:
+          summary: "{{ $labels.name }} was OOM-killed"
+          description: "The kernel killed a process in the container for exceeding its memory limit."
+          first_response: "Grafana -> Heisenberg Containers: memory against the limit. A leak shows as a steady climb before the kill."
+
+      - alert: ContainerMemoryHigh
+        expr: |
+          max by (service, name) (container_memory_working_set_bytes{stack="app"})
+            / max by (service, name) (container_spec_memory_limit_bytes{stack="app"} > 0)
+          > 0.85
+        for: 10m
+        labels: { severity: warning, incident: app }
+        annotations:
+          summary: "{{ $labels.name }} is at {{ $value | humanizePercentage }} of its memory limit"
+          description: "Above 85% for 10 minutes; the OOM killer acts at 100%."
+          first_response: "Grafana -> Heisenberg Containers. Raise HB_APP_MEMORY only once a leak is ruled out."

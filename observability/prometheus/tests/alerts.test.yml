@@ -1,0 +1,310 @@
+# ==============================================================================
+# Heisenberg -- alert rule unit tests
+# ==============================================================================
+# promtool test rules observability/prometheus/tests/alerts.test.yml
+# (run by `hb obs render --check`, `hb obs up` and tests/e2e/obs.sh).
+#
+# Each case pins down a decision the rules make, not just that they parse: the
+# 2-minute grace, blue/green counting as one service, a deploy not reading as a
+# crash, cAdvisor's own outage not reading as every container missing, a rare
+# log line firing on its very first occurrence, and old incident reports not
+# being news when the stack starts.
+# ==============================================================================
+
+rule_files:
+  - ../rules/*.yml
+
+evaluation_interval: 15s
+
+tests:
+  # --- The public probe: 2 minutes of failure before anyone is woken ----------
+  - interval: 15s
+    input_series:
+      - series: 'probe_success{job="probe-http", instance="https://api.example.com/health", probe="public_health"}'
+        values: '1 1 0x20 1x10'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PublicEndpointDown
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PublicEndpointDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              incident: app
+              job: probe-http
+              instance: https://api.example.com/health
+              probe: public_health
+            exp_annotations:
+              summary: "The backend is down for users"
+              description: "The public health check, through Cloudflare and the tunnel, has failed for 2 minutes."
+              first_response: "hb status (the origin) ; hb tunnel status (the tunnel). Origin ready and tunnel connected means Cloudflare or DNS."
+      # Recovered: resolves on its own.
+      - eval_time: 8m
+        alertname: PublicEndpointDown
+        exp_alerts: []
+
+  # --- A blip shorter than the grace period never fires -----------------------
+  - interval: 15s
+    input_series:
+      - series: 'probe_success{job="probe-http", instance="t", probe="tunnel_ready"}'
+        values: '1 0x6 1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: TunnelDown
+        exp_alerts: []
+
+  # --- Blue/green: a cutover is not "the app is missing" -----------------------
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor"}'
+        values: '1x40'
+      # blue runs for 5 minutes, green takes over at 4 minutes (both run during
+      # the cutover), then blue is removed.
+      - series: 'container_memory_working_set_bytes{stack="app", service="app", color="blue", name="hb-demo-app-blue-1"}'
+        values: '5e8x9'
+      - series: 'container_memory_working_set_bytes{stack="app", service="app", color="green", name="hb-demo-app-green-1"}'
+        values: '_x7 5e8x30'
+      - series: 'container_memory_working_set_bytes{stack="app", service="nginx", name="hb-demo-nginx-1"}'
+        values: '1e7x40'
+      - series: 'container_memory_working_set_bytes{stack="app", service="redis", name="hb-demo-redis-1"}'
+        values: '1e7x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ContainerMissing
+        exp_alerts: []
+
+  # --- Neither colour running is critical, after 2 minutes ---------------------
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor"}'
+        values: '1x20'
+      - series: 'container_memory_working_set_bytes{stack="app", service="app", color="blue", name="hb-demo-app-blue-1"}'
+        values: '5e8x3'
+      - series: 'container_memory_working_set_bytes{stack="app", service="nginx", name="hb-demo-nginx-1"}'
+        values: '1e7x20'
+      - series: 'container_memory_working_set_bytes{stack="app", service="redis", name="hb-demo-redis-1"}'
+        values: '1e7x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ContainerMissing
+        exp_alerts:
+          - exp_labels: { severity: critical, incident: app, service: app, stack: app }
+            exp_annotations:
+              summary: "No app container is running"
+              description: "Neither app-blue nor app-green has been running for 2 minutes."
+              first_response: "hb status ; hb logs app --tail 80. Never start a colour by hand: hb deploy and hb rollback own that."
+
+  # --- cAdvisor itself down must not read as every container missing ----------
+  - interval: 30s
+    input_series:
+      - series: 'up{job="cadvisor"}'
+        values: '0x20'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ContainerMissing
+        exp_alerts: []
+
+  # --- A crash restart fires; a deploy's new container does not ----------------
+  - interval: 30s
+    input_series:
+      # Same id, new start time: Docker's restart policy after a crash.
+      - series: 'container_start_time_seconds{stack="app", service="nginx", name="hb-demo-nginx-1", id="/docker/aaa"}'
+        values: '1000x5 1300x10'
+      # A release: a different container (id) appears; the old one goes.
+      - series: 'container_start_time_seconds{stack="app", service="app", name="hb-demo-app-blue-1", id="/docker/bbb"}'
+        values: '1000x5'
+      - series: 'container_start_time_seconds{stack="app", service="app", name="hb-demo-app-green-1", id="/docker/ccc"}'
+        values: '_x4 1200x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ContainerRestarted
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: app, stack: app, service: nginx, name: hb-demo-nginx-1, id: /docker/aaa }
+            exp_annotations:
+              summary: "hb-demo-nginx-1 restarted"
+              description: "Docker restarted the container in the last 10 minutes."
+              first_response: "docker logs hb-demo-nginx-1 --since 15m | tail -50 ; Grafana -> Heisenberg Logs, around the restart."
+
+  # --- The observability stack's own containers are not the app's --------------
+  - interval: 30s
+    input_series:
+      - series: 'container_start_time_seconds{stack="obs", service="grafana", name="hb-demo-obs-grafana-1", id="/docker/ddd"}'
+        values: '1000x5 1300x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ContainerRestarted
+        exp_alerts: []
+
+  # --- A crash line fires on its very first occurrence --------------------------
+  # The counter series does not exist until the first matching line, so a plain
+  # increase() would never see it. hb:log_crash_lines:new_15m does.
+  - interval: 15s
+    input_series:
+      - series: 'hb_log_crash_lines_total{service="app", stack="app"}'
+        values: '_x20 1x80'
+      - series: 'hb_log_lines_total{service="app", stack="app", level="info"}'
+        values: '0+3x100'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: AppCrashLogged
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: AppCrashLogged
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: app, service: app }
+            exp_annotations:
+              summary: "The app logged a crash"
+              description: "A line matching HB_CRASH_PATTERN in the last 15 minutes. If the process died, ContainerRestarted follows."
+              first_response: "hb logs app --since 20m ; Grafana -> Heisenberg Logs, service app, around the line."
+      # Quiet for 15 minutes after the one line: resolved.
+      - eval_time: 25m
+        alertname: AppCrashLogged
+        exp_alerts: []
+
+  # --- Error lines: counted by level, info is not an error ----------------------
+  - interval: 1m
+    input_series:
+      - series: 'hb_log_lines_total{service="app", stack="app", level="error"}'
+        values: '0+2x30'
+      - series: 'hb_log_lines_total{service="app", stack="app", level="info"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: AppErrorLogsElevated
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: app }
+            exp_annotations:
+              summary: "The app logged 20 errors in 10 minutes"
+              description: "Error lines in the app's log, whether or not a request failed (schedulers, queues, webhooks)."
+              first_response: "Grafana -> Heisenberg Logs, service app, level error ; or hb logs app --since 15m"
+
+  # --- Sustained 5xx at the gateway ----------------------------------------------
+  - interval: 30s
+    input_series:
+      - series: 'hb_log_nginx_responses_total{service="nginx", status_class="5xx"}'
+        values: '0+1x40'
+      - series: 'hb_log_nginx_responses_total{service="nginx", status_class="2xx"}'
+        values: '0+20x40'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GatewayHigh5xxRate
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GatewayHigh5xxRate
+        exp_alerts:
+          - exp_labels: { severity: critical, incident: app }
+            exp_annotations:
+              summary: "The gateway served 10 5xx in 5 minutes"
+              description: "Sustained for 5 minutes. Includes the 502/504 nginx answers itself when the app is down or wedged."
+              first_response: "Grafana -> Heisenberg Logs, service nginx, status >= 500: upstream_status tells an app 500 from a gateway 502."
+
+  # --- The Mac's disk running low --------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node", disk="host"}'
+        values: '90e9x5 28e9x20'
+      - series: 'node_filesystem_size_bytes{job="node", disk="host"}'
+        values: '494e9x25'
+      - series: 'node_filesystem_avail_bytes{job="node", disk="docker"}'
+        values: '50e9x25'
+      - series: 'node_filesystem_size_bytes{job="node", disk="docker"}'
+        values: '100e9x25'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DiskSpaceLow
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: DiskSpaceLow
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: host, job: node, disk: host }
+            exp_annotations:
+              summary: "The host disk is filling up"
+              description: "Under 30 GiB free or over 85% used."
+              first_response: "docker system df ; docker builder prune -f frees build cache only. Never prune volumes without checking what they hold."
+      - eval_time: 20m
+        alertname: DiskSpaceCritical
+        exp_alerts: []
+
+  # --- The probe that measures disks and deploy state stops writing ---------------
+  - interval: 30s
+    input_series:
+      - series: 'node_textfile_mtime_seconds{job="node", file="/textfile/heisenberg.prom"}'
+        values: '0+30x10 300x30'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HostProbeStale
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: HostProbeStale
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: host, job: node, file: /textfile/heisenberg.prom }
+            exp_annotations:
+              summary: "Disk space and deploy state have not been measured for 11m 0s"
+              description: "state-probe stopped writing; the disk and deploy alerts are blind until it resumes."
+              first_response: "hb obs logs state-probe ; hb obs up restarts it."
+
+  # --- A new incident report is news; the ones there at start are not -------------
+  - interval: 1m
+    input_series:
+      - series: 'hb_incident_reports{job="node"}'
+        values: '2x20 3x40'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ReleaseFailed
+        exp_alerts: []
+      - eval_time: 22m
+        alertname: ReleaseFailed
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: deploy, job: node }
+            exp_annotations:
+              summary: "A release failed a gate"
+              description: "hb deploy wrote an incident report. It rolled back if it could; if the app is down too, the critical alerts say so."
+              first_response: "hb status lists failed releases ; the report is the newest file in incidents/ under HB_STATE. After a fix: hb deploy"
+      # 15 minutes on, the same report is no longer new.
+      - eval_time: 40m
+        alertname: ReleaseFailed
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'hb_incident_reports{job="node"}'
+        values: '5x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ReleaseFailed
+        exp_alerts: []
+
+  # --- Planned downtime announces itself -------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'hb_planned_downtime{job="node"}'
+        values: '0x5 1x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: PlannedDowntime
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: PlannedDowntime
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: downtime, job: node }
+            exp_annotations:
+              summary: "The backend is paused (planned downtime)"
+              description: "hb pause took it offline. App and edge alerts are muted until hb resume."
+              first_response: "hb resume when the work is done."
+
+  # --- Redis memory against maxmemory ------------------------------------------------
+  - interval: 1m
+    input_series:
+      - series: 'redis_memory_used_bytes{job="redis"}'
+        values: '240e6x20'
+      - series: 'redis_memory_max_bytes{job="redis"}'
+        values: '256e6x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RedisMemoryHigh
+        exp_alerts:
+          - exp_labels: { severity: warning, incident: redis, job: redis }
+            exp_annotations:
+              summary: "Redis is at 93.75% of maxmemory"
+              description: "At 100%, noeviction refuses writes and the LRU policies start throwing keys away."
+              first_response: "Grafana -> Heisenberg Redis: keys and evictions. HB_REDIS_MAX_MEMORY sets the ceiling."

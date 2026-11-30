@@ -1,0 +1,18 @@
+# ==============================================================================
+# Heisenberg -- the app's own metrics. Loaded only when HB_APP_METRICS_PATH is set.
+# ==============================================================================
+# Heisenberg cannot know what the app measures, so the one generic alert is
+# that the endpoint answers. Add your own rules beside this file's source.
+# ==============================================================================
+
+groups:
+  - name: app-metrics
+    rules:
+      - alert: AppMetricsUnavailable
+        expr: up{job="app"} == 0
+        for: 5m
+        labels: { severity: warning, incident: app }
+        annotations:
+          summary: "Prometheus cannot scrape the app's metrics endpoint"
+          description: "Dashboards built on the app's metrics are blank. If the app is also down, the critical alerts say so."
+          first_response: "curl the metrics path on the admin port (HB_ADMIN_PORT, HB_APP_METRICS_PATH); a 404 means the live image does not serve it."

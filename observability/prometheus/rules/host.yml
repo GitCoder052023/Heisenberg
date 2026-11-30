@@ -1,0 +1,46 @@
+# ==============================================================================
+# Heisenberg -- the Mac's disk and the Docker VM's disk
+# ==============================================================================
+# Measured with df by the state-probe container, not by node_exporter's
+# filesystem collector: through Docker Desktop's virtiofs the Mac's disk reports
+# a block size 256x its fragment size, and the collector multiplies by the wrong
+# one (it once read 23.9 TB free on a 494 GB disk). df gets it right.
+#
+# disk="host" is the Mac's data volume (where HB_ROOT lives); disk="docker" is
+# the Docker VM's disk image, where every image, volume and log lives. A full
+# Docker disk stops the app as surely as a crash.
+# ==============================================================================
+
+groups:
+  - name: host
+    rules:
+      - alert: DiskSpaceLow
+        expr: |
+          node_filesystem_avail_bytes{disk!=""} < 30 * 1024 * 1024 * 1024
+            or (1 - node_filesystem_avail_bytes{disk!=""} / node_filesystem_size_bytes{disk!=""}) > 0.85
+        for: 10m
+        labels: { severity: warning, incident: host }
+        annotations:
+          summary: "The {{ $labels.disk }} disk is filling up"
+          description: "Under 30 GiB free or over 85% used."
+          first_response: "docker system df ; docker builder prune -f frees build cache only. Never prune volumes without checking what they hold."
+
+      - alert: DiskSpaceCritical
+        expr: |
+          node_filesystem_avail_bytes{disk!=""} < 15 * 1024 * 1024 * 1024
+            or (1 - node_filesystem_avail_bytes{disk!=""} / node_filesystem_size_bytes{disk!=""}) > 0.95
+        for: 5m
+        labels: { severity: critical, incident: host }
+        annotations:
+          summary: "The {{ $labels.disk }} disk is nearly full"
+          description: "Under 15 GiB free or over 95% used. A deploy's image build can fill it and stop the app."
+          first_response: "docker builder prune -f now ; then docker system df to see what else is large."
+
+      - alert: HostProbeStale
+        expr: time() - node_textfile_mtime_seconds{file=~".*heisenberg.prom"} > 300
+        for: 5m
+        labels: { severity: warning, incident: host }
+        annotations:
+          summary: "Disk space and deploy state have not been measured for {{ $value | humanizeDuration }}"
+          description: "state-probe stopped writing; the disk and deploy alerts are blind until it resumes."
+          first_response: "hb obs logs state-probe ; hb obs up restarts it."

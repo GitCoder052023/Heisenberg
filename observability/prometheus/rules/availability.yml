@@ -1,0 +1,62 @@
+# ==============================================================================
+# Heisenberg -- is the backend up, seen from outside the process?
+# ==============================================================================
+# Every alert in these files carries:
+#   severity        critical: users are affected now; warning: act today
+#   incident        what it is part of. Alertmanager groups by this label, so
+#                   the public probe, the origin probe and the 5xx rate failing
+#                   together arrive as ONE message, not three.
+#   first_response  the first thing to run, so the alert is actionable from a
+#                   phone.
+#
+# The probes come from blackbox (prometheus.yml, job probe-http); `probe` names
+# each one. Unit tests: ../tests/alerts.test.yml (`promtool test rules`).
+# ==============================================================================
+
+groups:
+  - name: availability
+    rules:
+      - alert: PublicEndpointDown
+        expr: probe_success{probe="public_health"} == 0
+        for: 2m
+        labels: { severity: critical, incident: app }
+        annotations:
+          summary: "The backend is down for users"
+          description: "The public health check, through Cloudflare and the tunnel, has failed for 2 minutes."
+          first_response: "hb status (the origin) ; hb tunnel status (the tunnel). Origin ready and tunnel connected means Cloudflare or DNS."
+
+      - alert: OriginNotReady
+        expr: probe_success{probe="origin_ready"} == 0
+        for: 2m
+        labels: { severity: critical, incident: app }
+        annotations:
+          summary: "The app is not ready on this Mac"
+          description: "Readiness on the gateway's admin port has failed for 2 minutes. The process may be alive, but a dependency it checks is not."
+          first_response: "hb status ; hb logs app --since 15m. The readiness answer usually names the dependency."
+
+      - alert: TunnelDown
+        expr: probe_success{probe="tunnel_ready"} == 0
+        for: 2m
+        labels: { severity: critical, incident: app }
+        annotations:
+          summary: "The Cloudflare tunnel is down"
+          description: "cloudflared's /ready has failed for 2 minutes. The public hostname answers 502/530 even though the stack may be healthy."
+          first_response: "hb tunnel status ; hb agents status. hb agents install tunnel reloads the agent; its log is tunnel.log in HB_LOG_DIR."
+
+      - alert: TlsCertificateExpiringSoon
+        expr: probe_ssl_earliest_cert_expiry{probe="public_health"} - time() < 14 * 86400
+        for: 1h
+        labels: { severity: warning, incident: edge }
+        annotations:
+          summary: "The public certificate expires in {{ $value | humanizeDuration }}"
+          description: "Cloudflare's edge certificate should renew itself well before this."
+          first_response: "Cloudflare dashboard -> SSL/TLS -> Edge Certificates: check the certificate's status and renewal."
+
+      - alert: ExternalProbeDown
+        expr: probe_success{probe="external"} == 0
+        for: 10m
+        labels: { severity: warning, incident: external }
+        annotations:
+          summary: "{{ $labels.instance }} is not answering"
+          description: "A URL in HB_OBS_PROBE_URLS has failed its probe for 10 minutes. This Mac does not serve it; it is watched, not owned."
+          first_response: "Open {{ $labels.instance }} in a browser, then check whoever hosts it."

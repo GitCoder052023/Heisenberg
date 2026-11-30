@@ -1,0 +1,35 @@
+# ==============================================================================
+# Heisenberg -- Redis (redis_exporter). Loaded only when HB_REDIS=on.
+# ==============================================================================
+
+groups:
+  - name: redis
+    rules:
+      - alert: ContainerMissing
+        expr: absent(container_memory_working_set_bytes{stack="app", service="redis"}) and on() (up{job="cadvisor"} == 1)
+        for: 2m
+        labels: { severity: critical, incident: app, service: redis }
+        annotations:
+          summary: "The Redis container is not running"
+          description: "Whatever the app keeps in Redis is unavailable."
+          first_response: "hb status ; hb logs redis --tail 50"
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 2m
+        labels: { severity: critical, incident: app }
+        annotations:
+          summary: "Redis is not answering"
+          description: "The exporter reaches the container but Redis does not answer PING."
+          first_response: "hb logs redis --tail 50 ; hb status"
+
+      # maxmemory comes from INFO: CONFIG is renamed away in the stack's
+      # redis.conf, so the exporter cannot ask for it.
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / (redis_memory_max_bytes > 0) > 0.9
+        for: 10m
+        labels: { severity: warning, incident: redis }
+        annotations:
+          summary: "Redis is at {{ $value | humanizePercentage }} of maxmemory"
+          description: "At 100%, noeviction refuses writes and the LRU policies start throwing keys away."
+          first_response: "Grafana -> Heisenberg Redis: keys and evictions. HB_REDIS_MAX_MEMORY sets the ceiling."

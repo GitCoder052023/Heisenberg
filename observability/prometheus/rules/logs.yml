@@ -1,0 +1,51 @@
+# ==============================================================================
+# Heisenberg -- alerts on log lines (counted by Alloy as hb_log_*)
+# ==============================================================================
+# Alloy counts the gateway's responses by status class, the app's lines by
+# level, and the app's lines that match HB_CRASH_PATTERN (alloy/config.alloy).
+# ==============================================================================
+
+groups:
+  - name: logs
+    rules:
+      # A log-derived counter appears only when its first matching line is
+      # seen, and increase() needs two samples, so a rare line's first
+      # occurrence would never register as an increase. This counts a series
+      # that is new within the window as its whole value. It sits first in
+      # this group, not in a group of its own: rules in one group run in order,
+      # so the alert below always reads this cycle's value rather than
+      # whichever cycle another group last finished.
+      - record: hb:log_crash_lines:new_15m
+        expr: |
+          sum by (service) (
+            (increase(hb_log_crash_lines_total[15m]) > 0)
+              or
+            (hb_log_crash_lines_total unless hb_log_crash_lines_total offset 15m)
+          )
+
+      # The gateway's view adds what the app never sees: 502/504 when the
+      # upstream is down or too slow.
+      - alert: GatewayHigh5xxRate
+        expr: sum(increase(hb_log_nginx_responses_total{status_class="5xx"}[5m])) >= 5
+        for: 5m
+        labels: { severity: critical, incident: app }
+        annotations:
+          summary: "The gateway served {{ $value | humanize }} 5xx in 5 minutes"
+          description: "Sustained for 5 minutes. Includes the 502/504 nginx answers itself when the app is down or wedged."
+          first_response: "Grafana -> Heisenberg Logs, service nginx, status >= 500: upstream_status tells an app 500 from a gateway 502."
+
+      - alert: AppErrorLogsElevated
+        expr: sum(increase(hb_log_lines_total{service="app", level=~"error|fatal"}[10m])) > 10
+        labels: { severity: warning, incident: app }
+        annotations:
+          summary: "The app logged {{ $value | humanize }} errors in 10 minutes"
+          description: "Error lines in the app's log, whether or not a request failed (schedulers, queues, webhooks)."
+          first_response: "Grafana -> Heisenberg Logs, service app, level error ; or hb logs app --since 15m"
+
+      - alert: AppCrashLogged
+        expr: sum by (service) (hb:log_crash_lines:new_15m) > 0
+        labels: { severity: warning, incident: app }
+        annotations:
+          summary: "The app logged a crash"
+          description: "A line matching HB_CRASH_PATTERN in the last 15 minutes. If the process died, ContainerRestarted follows."
+          first_response: "hb logs app --since 20m ; Grafana -> Heisenberg Logs, service app, around the line."

@@ -1,0 +1,16 @@
+# Dashboards are files in Heisenberg (observability/grafana/dashboards), copied
+# into place by `hb obs render`. Edits made in the UI are not saved back:
+# export the JSON and replace the file instead (keep its uid).
+apiVersion: 1
+
+providers:
+  - name: heisenberg
+    folder: Heisenberg
+    folderUid: heisenberg
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

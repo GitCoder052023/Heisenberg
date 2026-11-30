@@ -1,6 +1,13 @@
-# Local state and secrets never belong in the repo
-*.env
-!*.env.example
+# Secrets never belong in this repository. Heisenberg keeps them outside any
+# checkout (~/.heisenberg/<app>/app.env); these catch accidents.
+.env
+.env.*
+app.env
+observability.env
+*.pem
+*.key
+
+# Local state
 .state/
 node_modules/
 .DS_Store

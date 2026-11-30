@@ -1,0 +1,173 @@
+#!/bin/bash
+# ==============================================================================
+# End-to-end: real Docker, real builds, real gateway, on this Mac.
+# ==============================================================================
+# Ships the example app through hb deploy, then ships releases built to fail
+# each gate on purpose and checks production never stops serving the last good
+# one. Also: zero-downtime cutover under load, rollback, the watcher, and the
+# gateway's edge rules.
+#
+# Isolation: its own compose project (hb-e2e), own ports (18090/18091), own
+# subnet, own state under a temp dir, a local bare git repo as "origin". It
+# removes everything it created, and only that, on exit.
+#
+#   tests/e2e/run.sh
+# ==============================================================================
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+HB="${ROOT}/bin/hb"
+T="$(mktemp -d "${TMPDIR:-/tmp}/hb-e2e.XXXXXX")"
+export HB_NO_COLOR=1
+PASS=0; FAIL=0
+
+say()  { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+ok()   { PASS=$((PASS + 1)); printf '  ok    %s\n' "$*"; }
+bad()  { FAIL=$((FAIL + 1)); printf '  FAIL  %s\n' "$*"; }
+check() { local d="$1"; shift; if "$@"; then ok "${d}"; else bad "${d}"; fi; }
+
+cleanup() {
+  say "Cleaning up"
+  (cd "${T}/src" 2>/dev/null && "${HB}" logs all --tail 0 >/dev/null 2>&1) || true
+  docker rm -f hb-e2e-probe >/dev/null 2>&1 || true
+  if [[ -f "${T}/root/config/compose.yml" ]]; then
+    COMPOSE_PROFILES=blue,green HB_TAG_BLUE=x HB_TAG_GREEN=x \
+      docker compose -p hb-e2e -f "${T}/root/config/compose.yml" down -v --remove-orphans >/dev/null 2>&1 || true
+  fi
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep '^hb-e2e:' | xargs -n1 docker rmi -f >/dev/null 2>&1 || true
+  rm -rf "${T}"
+  echo "  removed the e2e stack, its images and ${T}"
+}
+trap cleanup EXIT
+
+docker info >/dev/null 2>&1 || { echo "Docker is not running"; exit 2; }
+for p in 18090 18091; do
+  if lsof -nP -iTCP:"${p}" -sTCP:LISTEN >/dev/null 2>&1; then echo "port ${p} is busy"; exit 2; fi
+done
+
+say "Setting up a throwaway origin and app"
+git init -q --bare "${T}/origin.git"
+git clone -q "${T}/origin.git" "${T}/src" 2>/dev/null
+cp "${ROOT}/examples/hello-node/server.js" "${ROOT}/examples/hello-node/Dockerfile" "${T}/src/"
+cd "${T}/src"
+git checkout -q -b main
+cat >heisenberg.env <<CONF
+HB_APP_NAME=e2e
+HB_SERVER_NAME=api.e2e.example.com
+HB_APP_PORT=3000
+HB_READY_MATCH='"status":"ready"'
+HB_GIT_URL=file://${T}/origin.git
+HB_BRANCH=main
+HB_ROOT=${T}/root
+HB_LOG_DIR=${T}/logs
+HB_GATEWAY_PORT=18090
+HB_ADMIN_PORT=18091
+HB_SUBNET=10.214.0.0/24
+HB_APP_CPUS=1.0
+HB_APP_MEMORY=256m
+HB_APP_COMMAND="node server.js"
+HB_HEALTH_ATTEMPTS=20
+HB_WARMUP_PROBES=5
+HB_WARMUP_SECONDS=20
+HB_SOAK_SECONDS=15
+HB_SOAK_PROBES=2
+HB_SETTLE_SECONDS=0
+HB_SMOKE_CMD='curl -fsS -H "Host: \$HB_SMOKE_HOST" "\$HB_SMOKE_URL/" >/dev/null'
+CONF
+mkdir -p "${T}/root"
+( umask 077; printf 'NODE_ENV=production\nAPI_TOKEN=abcdefghijklmnop\n' >"${T}/root/app.env" )
+printf 'require NODE_ENV\nforbid NODE_ENV development\nmin-length API_TOKEN 16\n' >"${T}/root/policy.env"
+
+release() {   # version behaviour
+  echo "$1" >version
+  echo "$2" >behaviour
+  git add -A && git commit -q -m "v$1 ($2)" && git push -q origin main 2>/dev/null
+  git rev-parse --short=12 HEAD
+}
+
+served() {   # what version answers through the gateway, as the tunnel would ask
+  curl -sS --max-time 3 -H "Host: api.e2e.example.com" http://127.0.0.1:18090/ 2>/dev/null \
+    | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'
+}
+
+say "1. First deploy (nothing live before)"
+V1="$(release 1 healthy)"
+check "hb deploy v1 succeeds" "${HB}" deploy
+check "v1 is served through the gateway" test "$(served)" = 1
+check "status reports v1 live" bash -c "'${HB}' status | grep -q 'live  *${V1}'"
+
+say "2. Zero-downtime cutover under load"
+V2="$(release 2 healthy)"
+: >"${T}/load.log"
+( while [[ ! -f "${T}/stop-load" ]]; do
+    curl -s -o /dev/null -w '%{http_code}\n' --max-time 3 -H "Host: api.e2e.example.com" http://127.0.0.1:18090/ >>"${T}/load.log" || echo 000 >>"${T}/load.log"
+    sleep 0.05
+  done ) &
+LOAD=$!
+check "hb deploy v2 succeeds" "${HB}" deploy
+touch "${T}/stop-load"; wait "${LOAD}" || true
+TOTAL="$(wc -l <"${T}/load.log" | tr -d ' ')"
+NON200="$(grep -vc '^200$' "${T}/load.log" || true)"
+echo "    ${TOTAL} requests during the deploy, ${NON200} not 200"
+check "no failed request during the cutover (${TOTAL} sent)" test "${NON200}" = 0
+check "v2 is served" test "$(served)" = 2
+
+say "3. A release that never becomes ready (health gate)"
+V3="$(release 3 never-ready)"
+check "hb deploy v3 fails" bash -c "! '${HB}' deploy"
+check "v2 is still served" test "$(served)" = 2
+check "v3 is marked failed at health" grep -qx health "${T}/root/state/failed-releases/${V3}"
+check "an incident report was written" bash -c "ls '${T}/root/state/incidents/'*health-${V3}.md >/dev/null"
+check "the failed release is not retried without --force" bash -c "! '${HB}' deploy 2>&1 | grep -q 'Already live'"
+
+say "4. A release that crashes after going live (soak gate)"
+V4="$(release 4 crash-after-ready)"
+check "hb deploy v4 fails" bash -c "! '${HB}' deploy"
+check "production is back on v2" test "$(served)" = 2
+check "v4 is marked failed at soak" grep -qx soak "${T}/root/state/failed-releases/${V4}"
+check "the incident says it rolled back" bash -c "grep -q 'rolled back to' '${T}/root/state/incidents/'*soak-${V4}.md"
+
+say "5. A release whose routes answer 500 (smoke gate)"
+V5="$(release 5 errors-after-ready)"
+check "hb deploy v5 fails" bash -c "! '${HB}' deploy"
+check "production is back on v2" test "$(served)" = 2
+check "v5 is marked failed at smoke" grep -qx smoke "${T}/root/state/failed-releases/${V5}"
+
+say "6. Rollback"
+check "hb rollback succeeds" "${HB}" rollback
+check "v1 is served after the rollback" test "$(served)" = 1
+check "v2 is marked rolled-back" grep -qx rolled-back "${T}/root/state/failed-releases/${V2}"
+
+say "7. The watcher deploys a new push"
+V6="$(release 6 healthy)"
+check "hb watch runs a poll" "${HB}" watch
+check "v6 is served after the poll" test "$(served)" = 6
+check "the next poll is a no-op" bash -c "'${HB}' watch | grep -q 'up to date (${V6})'"
+
+say "8. The env policy blocks a bad secrets file"
+cp "${T}/root/app.env" "${T}/app.env.good"
+( umask 077; printf 'NODE_ENV=development\nAPI_TOKEN=abcdefghijklmnop\n' >"${T}/root/app.env" )
+V7="$(release 7 healthy)"
+check "hb deploy refuses on policy" bash -c "'${HB}' deploy 2>&1 | grep -q 'fails its policy'"
+check "v6 still served" test "$(served)" = 6
+cp "${T}/app.env.good" "${T}/root/app.env"; chmod 600 "${T}/root/app.env"
+
+say "9. The gateway's edge rules"
+code() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$@" 2>/dev/null || true; }
+check "unknown Host: connection closed, no response" bash -c "! curl -s --max-time 3 -H 'Host: evil.example.com' http://127.0.0.1:18090/ >/dev/null 2>&1"
+check "readiness is not public (404)" test "$(code -H 'Host: api.e2e.example.com' http://127.0.0.1:18090/ready)" = 404
+check "readiness on the admin port (200)" test "$(code http://127.0.0.1:18091/ready)" = 200
+check "TRACE is refused (405)" test "$(code -X TRACE -H 'Host: api.e2e.example.com' http://127.0.0.1:18090/)" = 405
+check "dotfiles closed (no response)" bash -c "! curl -s --max-time 3 -H 'Host: api.e2e.example.com' http://127.0.0.1:18090/.env >/dev/null 2>&1"
+check "plain http is redirected to https (301)" test "$(code -H 'Host: api.e2e.example.com' -H 'X-Forwarded-Proto: http' http://127.0.0.1:18090/)" = 301
+check "security headers present" bash -c "curl -sI -H 'Host: api.e2e.example.com' http://127.0.0.1:18090/ | grep -qi '^x-content-type-options: nosniff'"
+check "only the gateway publishes, on loopback" bash -c "docker ps --filter label=io.heisenberg.app=e2e --format '{{.Ports}}' | grep -v '^\$' | grep -vq '127.0.0.1' && exit 1 || exit 0"
+check "the app container runs read-only" bash -c "[ \"\$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' \$(docker ps -q --filter label=io.heisenberg.app=e2e --filter label=io.heisenberg.role=app | head -1))\" = true ]"
+
+say "10. The in-container guard"
+APP="$(docker ps -q --filter label=io.heisenberg.app=e2e --filter label=io.heisenberg.role=app | head -1)"
+check "the guard ran the app as its entrypoint" bash -c "docker inspect -f '{{json .Config.Entrypoint}}' ${APP} | grep -q hb-guard.sh"
+
+echo
+echo "${PASS} passed, ${FAIL} failed"
+((FAIL == 0))

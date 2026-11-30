@@ -60,6 +60,9 @@ cmd_deploy() {
   SHA="$(hb_resolve_ref "${ref}")" || hb_fail "could not resolve '${ref}' to a commit in ${HB_REPO}"
   TAG="${SHA:0:12}"
   CURRENT="$(hb_current_tag)"
+  # Restored if this release is reverted, so a later `hb rollback` still knows
+  # the release before the one that is serving.
+  ORIG_PREVIOUS="$(hb_previous_tag)"
   LIVE_COLOR="$(hb_active_color)"
   CANDIDATE="$(hb_idle_color)"
   hb_info "${ref} -> ${SHA}"
@@ -246,6 +249,9 @@ _deploy_revert() {
   else
     target=""
     hb_warn "there is no earlier release to go back to; ${TAG} stays in place"
+  fi
+  if [[ "${rollback}" == "healthy" && "${target}" == "${CURRENT}" ]]; then
+    _hb_state_write previous-tag "${ORIG_PREVIOUS}"
   fi
   hb_mark_release_failed "${TAG}" "${stage}"
   hb_report_incident --stage "${stage}" --tag "${TAG}" --sha "${SHA}" --previous "${CURRENT}" \

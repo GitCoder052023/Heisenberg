@@ -182,6 +182,38 @@ hb_validate_config() {
     _hb_bad "HB_SERVER_NAME (${HB_SERVER_NAME}) is not in HB_EDGE_ZONE (${HB_EDGE_ZONE})"
   fi
 
+  # --- CI runners (optional) -----------------------------------------------------
+  # Formats are checked even while the module is off, so turning it on later
+  # cannot surface a typo made months earlier.
+  _hb_onoff HB_RUNNERS
+  _hb_onoff HB_RUNNERS_MACOS
+  for n in HB_RUNNERS_COUNT HB_RUNNERS_IDLE_MINUTES HB_RUNNERS_MIN_FREE_GB HB_RUNNERS_LOCK_WAIT_SECONDS; do
+    _hb_int "${n}"
+  done
+  [[ "${HB_RUNNERS_COUNT}" =~ ^[0-9]+$ ]] && ((HB_RUNNERS_COUNT < 1 || HB_RUNNERS_COUNT > 8)) && \
+    _hb_bad "HB_RUNNERS_COUNT='${HB_RUNNERS_COUNT}': between 1 and 8 runners (they share the Mac with production)"
+  [[ "${HB_RUNNERS_IDLE_MINUTES}" =~ ^[0-9]+$ ]] && ((HB_RUNNERS_IDLE_MINUTES < 1)) && \
+    _hb_bad "HB_RUNNERS_IDLE_MINUTES='${HB_RUNNERS_IDLE_MINUTES}': at least 1, or runners stop between a run's jobs"
+  _hb_match HB_RUNNERS_MEMORY '^[0-9]+[kmg]$' "must be a size such as 2560m or 3g"
+  _hb_match HB_RUNNERS_CPUS '^[0-9]+(\.[0-9]+)?$' "must be a number of CPUs such as 4 or 2.5"
+  _hb_match HB_RUNNERS_BUILD_CACHE '^[0-9]+(MB|GB)$' "must be a size such as 8GB or 500MB"
+  _hb_match HB_RUNNERS_NAME '^[A-Za-z0-9][A-Za-z0-9._-]{0,50}$' "letters, digits and . _ - (it names the runners on GitHub)"
+  _hb_match HB_RUNNERS_LABELS '^[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*$' "comma-separated labels such as self-hosted,linux,arm64"
+  _hb_match HB_RUNNERS_MACOS_LABELS '^[A-Za-z0-9._-]+(,[A-Za-z0-9._-]+)*$' "comma-separated labels such as self-hosted,macOS,ARM64"
+  _hb_match HB_RUNNERS_PACKAGES '^[a-z0-9.+ -]*$' "Debian package names separated by spaces"
+  _hb_match HB_RUNNERS_VERSION '^[0-9]+\.[0-9]+\.[0-9]+$' "must be a runner release such as 2.338.2"
+  _hb_match HB_RUNNERS_SHA256_LINUX '^[a-f0-9]{64}$' "must be the release tarball's SHA-256"
+  _hb_match HB_RUNNERS_SHA256_MACOS '^[a-f0-9]{64}$' "must be the release tarball's SHA-256"
+  [[ "${HB_RUNNERS_MACOS_DIR}" == /* && "${HB_RUNNERS_MACOS_DIR}" != *' '* ]] || \
+    _hb_bad "HB_RUNNERS_MACOS_DIR='${HB_RUNNERS_MACOS_DIR}': must be an absolute path without spaces"
+  if [[ "${HB_RUNNERS}" == "on" ]]; then
+    [[ -n "${HB_GITHUB_REPO}" ]] || \
+      _hb_bad "HB_RUNNERS=on needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
+  elif [[ "${HB_RUNNERS_MACOS}" == "on" ]]; then
+    _hb_bad "HB_RUNNERS_MACOS=on needs HB_RUNNERS=on (the macOS runner is scaled with the others)"
+  fi
+  # --- end CI runners ------------------------------------------------------------
+
   local p
   for p in HB_ROOT HB_REPO HB_STATE HB_RENDERED HB_ENV_FILE HB_LOG_DIR; do
     [[ "${!p}" == /* ]] || _hb_bad "${p}='${!p}': must be an absolute path"

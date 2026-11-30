@@ -26,6 +26,19 @@ Tunnel and gives it what a real production setup has:
 It is extracted from the setup that runs a real SaaS backend in production, along
 with its tests and the list of bugs it has already caused (and how each was fixed).
 
+## The command
+
+```bash
+hb init        # write heisenberg.env and an env-file template
+hb doctor      # check Docker, disk, binaries, power settings
+hb deploy      # blue/green deploy of the latest passing commit
+hb rollback    # back to the previous image in seconds
+hb status      # what is live, and does it match git
+hb pause       # planned downtime: tunnel off, monitor told
+```
+
+`hb` is short for Heisenberg; `heisenberg` works too.
+
 ## When to use it, and when to stop
 
 Use it while your users fit on one machine and some downtime is acceptable. Move

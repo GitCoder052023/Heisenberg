@@ -1,0 +1,77 @@
+# The dispatcher: help, version, the alias, unknown input.
+
+test_version_matches_file() {
+  run "${HB}" --version
+  assert_rc 0
+  assert_eq "hb $(cat "${HB_HOME}/VERSION")" "${OUT}"
+}
+
+test_heisenberg_alias_runs_the_same_script() {
+  run "${HB_HOME}/bin/heisenberg" version
+  assert_rc 0
+  assert_eq "hb $(cat "${HB_HOME}/VERSION")" "${OUT}"
+}
+
+test_alias_works_through_another_symlink() {
+  ln -s "${HB_HOME}/bin/heisenberg" "${WORK}/linked-hb"
+  run "${WORK}/linked-hb" version
+  assert_rc 0
+}
+
+test_help_lists_every_command_file() {
+  run "${HB}" help
+  assert_rc 0
+  local f name
+  for f in "${HB_HOME}"/lib/commands/*.sh; do
+    name="$(sed -n 's/^# hb-command:[[:space:]]*//p' "${f}")"
+    assert_contains "${OUT}" "  ${name} " "help should list ${name}"
+  done
+}
+
+test_every_command_has_a_complete_header() {
+  local f key
+  for f in "${HB_HOME}"/lib/commands/*.sh; do
+    for key in command summary config usage; do
+      grep -q "^# hb-${key}:" "${f}" || _hb_t_fail "$(basename "${f}") has no hb-${key} header"
+    done
+    grep -qE '^# hb-config:[[:space:]]*(required|optional|none)$' "${f}" || _hb_t_fail "$(basename "${f}"): bad hb-config"
+    local name; name="$(sed -n 's/^# hb-command:[[:space:]]*//p' "${f}")"
+    assert_eq "$(basename "${f}" .sh)" "${name}" "file name and command name must match"
+    grep -q "^cmd_$(printf '%s' "${name}" | tr '-' '_')()" "${f}" || _hb_t_fail "$(basename "${f}") does not define cmd_${name}"
+  done
+}
+
+test_command_help() {
+  run "${HB}" help init
+  assert_rc 0
+  assert_contains "${OUT}" "Usage: hb init"
+}
+
+test_unknown_command_fails() {
+  run "${HB}" frobnicate
+  assert_rc 1
+  assert_contains "${OUT}" "no such command: frobnicate"
+}
+
+test_command_names_cannot_escape_the_commands_dir() {
+  run "${HB}" ../core
+  assert_rc 1
+  assert_contains "${OUT}" "no such command"
+}
+
+test_unknown_global_option_fails() {
+  run "${HB}" --bogus version
+  assert_rc 1
+}
+
+test_config_required_commands_explain_missing_file() {
+  run "${HB}" doctor
+  assert_rc 1
+  assert_contains "${OUT}" "no heisenberg.env here"
+}
+
+test_no_color_means_no_escape_codes() {
+  write_config
+  run "${HB}" --no-color config --check
+  assert_not_contains "${OUT}" $'\033'
+}

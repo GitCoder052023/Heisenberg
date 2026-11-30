@@ -1,6 +1,8 @@
 # Validating rendered config with the real tools, inside throwaway containers.
 # shellcheck shell=bash
 
+hb_use state
+
 # nginx -t against the rendered gateway, with the app upstream names resolved
 # to loopback so the check does not need the app running.
 hb_check_gateway() {

@@ -4,8 +4,7 @@
 # hb-usage:   hb logs [app|gateway|redis|all] [-f] [--since 10m] [--tail N]
 # hb-help:    "app" is the live colour. The gateway log is one JSON line per request.
 
-# shellcheck source=../deploy.sh
-source "${HB_HOME}/lib/deploy.sh"
+hb_use state compose
 
 cmd_logs() {
   local which="app" args=()

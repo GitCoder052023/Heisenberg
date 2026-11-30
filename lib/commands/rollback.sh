@@ -10,8 +10,7 @@
 # hb-help:    does not put it straight back. To ship it again later, fix forward
 # hb-help:    with a new commit, or run: hb deploy <tag> --force.
 
-# shellcheck source=../deploy.sh
-source "${HB_HOME}/lib/deploy.sh"
+hb_use state lock images compose probe gateway stack gates release
 
 cmd_rollback() {
   local target="${1:-}"
@@ -29,7 +28,7 @@ cmd_rollback() {
     [[ -n "${target}" && "${target}" != "${current}" ]] || target="$(hb_last_good_tag)"
   fi
   [[ -n "${target}" && "${target}" != "${current}" ]] || hb_fail "there is no earlier release to roll back to"
-  hb_image_exists "${target}" || hb_fail "${HB_IMAGE_NAME}:${target} is no longer on disk. Images kept: $("${DOCKER}" images --format '{{.Tag}}' "${HB_IMAGE_NAME}" | tr '\n' ' ')"
+  hb_image_exists "${target}" || hb_fail "${HB_IMAGE_NAME}:${target} is no longer on disk. Images kept: $("${HB_DOCKER_BIN}" images --format '{{.Tag}}' "${HB_IMAGE_NAME}" | tr '\n' ' ')"
 
   hb_step "Rolling back: ${current} -> ${target}"
   hb_render_stack "$(hb_color_upstream "$(hb_active_color)")"

@@ -5,8 +5,7 @@
 # hb-help:    Read-only. --public also fetches https://HB_SERVER_NAME + HB_HEALTH_PATH
 # hb-help:    through Cloudflare, end to end.
 
-# shellcheck source=../deploy.sh
-source "${HB_HOME}/lib/deploy.sh"
+hb_use state lock compose
 
 _row() { printf '  %-16s %s\n' "$1" "$2"; }
 
@@ -23,7 +22,7 @@ cmd_status() {
   _row "last good" "$(hb_last_good_tag)"
 
   if [[ -d "${HB_REPO}/.git" ]]; then
-    local remote; remote="$("${GIT}" -C "${HB_REPO}" rev-parse --verify --quiet "origin/${HB_BRANCH}" 2>/dev/null || true)"
+    local remote; remote="$("${HB_GIT_BIN}" -C "${HB_REPO}" rev-parse --verify --quiet "origin/${HB_BRANCH}" 2>/dev/null || true)"
     if [[ -n "${remote}" && -n "${current}" ]]; then
       if [[ "${remote:0:12}" == "${current}" ]]; then
         _row "${HB_BRANCH}" "matches what is live (as of the last fetch)"
@@ -46,7 +45,7 @@ cmd_status() {
   fi
 
   echo
-  if ! "${DOCKER}" info >/dev/null 2>&1; then
+  if ! "${HB_DOCKER_BIN}" info >/dev/null 2>&1; then
     _row "docker" "NOT RUNNING (open -a Docker)"
     return 1
   fi

@@ -9,10 +9,7 @@
 # hb-help:      --check   also have Docker validate it: `nginx -t` on the gateway
 # hb-help:                config and `docker compose config` on the stack.
 
-# shellcheck source=../stack.sh
-source "${HB_HOME}/lib/stack.sh"
-# shellcheck source=../gatecheck.sh
-source "${HB_HOME}/lib/gatecheck.sh"
+hb_use state stack stackcheck
 
 cmd_render() {
   local check=0 color=""

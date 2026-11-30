@@ -25,6 +25,23 @@ hb_fail() { printf '\n%serror:%s %s\n' "${HB_RED}" "${HB_RESET}" "$*" >&2; exit 
 # Indents a command's output under the step that ran it.
 hb_indent() { sed 's/^/    /'; }
 
+# --- Modules ----------------------------------------------------------------------
+# Every library file under lib/ is a module, loaded at most once:
+#   hb_use state compose probe
+# A module lists what it needs at its top with hb_use, so a command names only
+# what it uses directly and the loader pulls in the rest.
+_HB_LOADED=" core "
+hb_use() {
+  local m
+  for m in "$@"; do
+    case "${_HB_LOADED}" in *" ${m} "*) continue ;; esac
+    [[ -f "${HB_HOME}/lib/${m}.sh" ]] || hb_fail "internal: no module lib/${m}.sh"
+    _HB_LOADED+="${m} "
+    # shellcheck disable=SC1090
+    source "${HB_HOME}/lib/${m}.sh"
+  done
+}
+
 # --- Small utilities ----------------------------------------------------------
 hb_have() { command -v "$1" >/dev/null 2>&1; }
 

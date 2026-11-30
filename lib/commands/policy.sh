@@ -6,8 +6,7 @@
 # hb-help:    when Redis is on, and every rule in HB_POLICY_FILE (see
 # hb-help:    templates/policy.env.example). Prints variable names, never values.
 
-# shellcheck source=../policy.sh
-source "${HB_HOME}/lib/policy.sh"
+hb_use policy
 
 cmd_policy() {
   [[ $# -eq 0 ]] || hb_fail "hb policy takes no options"

@@ -85,3 +85,38 @@ test_no_shipped_file_is_gitignored() {
     | git check-ignore --stdin || true)"
   assert_eq "" "${ignored}" "these files are ignored by .gitignore and would not ship"
 }
+
+test_every_module_named_in_hb_use_exists() {
+  local names n
+  names="$(grep -rhoE '^[[:space:]]*hb_use [a-z ]+' "${HB_HOME}/lib" "${HB_HOME}/tests" | sed 's/^[[:space:]]*hb_use //' | tr ' ' '\n' | sort -u)"
+  for n in ${names}; do
+    assert_file "${HB_HOME}/lib/${n}.sh" "hb_use names a module that does not exist"
+  done
+}
+
+test_every_module_is_used() {
+  local f m
+  for f in "${HB_HOME}"/lib/*.sh; do
+    m="$(basename "${f}" .sh)"
+    case "${m}" in core|config|cli) continue ;; esac   # loaded by bin/hb itself
+    grep -rqE "hb_use .*\b${m}\b" "${HB_HOME}/lib" || _hb_t_fail "lib/${m}.sh is never loaded"
+  done
+}
+
+test_modules_load_alone() {
+  # Each module, with what it declares, loads cleanly into a fresh shell.
+  write_config
+  local f m
+  for f in "${HB_HOME}"/lib/*.sh; do
+    m="$(basename "${f}" .sh)"
+    case "${m}" in core|config|cli) continue ;; esac
+    run bash -c "set -euo pipefail; source '${HB_HOME}/lib/core.sh'; source '${HB_HOME}/lib/config.sh'; hb_load_config '${WORK}/heisenberg.env'; hb_use ${m}"
+    assert_rc 0 "module ${m} does not load on its own"
+  done
+}
+
+test_commands_do_not_source_libraries_directly() {
+  local hits
+  hits="$(grep -n '^[[:space:]]*source ' "${HB_HOME}"/lib/commands/*.sh || true)"
+  assert_eq "" "${hits}" "commands must load modules with hb_use"
+}

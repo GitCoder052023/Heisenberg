@@ -26,8 +26,7 @@
 # hb-help:
 # hb-help:    Exit status 3 means CI has not finished for the commit yet.
 
-# shellcheck source=../deploy.sh
-source "${HB_HOME}/lib/deploy.sh"
+hb_use policy checkout github images compose probe gateway stack gates release lock incident
 
 cmd_deploy() {
   local ref="${HB_BRANCH}" force=0 no_build=0 skip_ci=0
@@ -44,7 +43,7 @@ cmd_deploy() {
 
   hb_step "Preflight"
   hb_require_docker
-  hb_require_bin "${GIT}"
+  hb_require_bin "${HB_GIT_BIN}"
   hb_require_bin curl
   hb_require_policy
   hb_info "secrets file passes its policy"
@@ -56,7 +55,7 @@ cmd_deploy() {
   trap 'exit 130' INT TERM
 
   hb_step "Resolving ${ref}"
-  "${GIT}" -C "${HB_REPO}" fetch --prune --quiet origin 2>&1 | hb_indent || hb_warn "fetch failed; using what is already here"
+  "${HB_GIT_BIN}" -C "${HB_REPO}" fetch --prune --quiet origin 2>&1 | hb_indent || hb_warn "fetch failed; using what is already here"
   SHA="$(hb_resolve_ref "${ref}")" || hb_fail "could not resolve '${ref}' to a commit in ${HB_REPO}"
   TAG="${SHA:0:12}"
   CURRENT="$(hb_current_tag)"
@@ -77,7 +76,7 @@ cmd_deploy() {
   # (a slower pipeline finishing after a newer one) is not deployed over it.
   local live_sha; live_sha="$(hb_current_sha)"
   if [[ "${force}" != "1" && -n "${live_sha}" && "${live_sha}" != "${SHA}" ]] \
-     && "${GIT}" -C "${HB_REPO}" merge-base --is-ancestor "${SHA}" "${live_sha}" 2>/dev/null; then
+     && "${HB_GIT_BIN}" -C "${HB_REPO}" merge-base --is-ancestor "${SHA}" "${live_sha}" 2>/dev/null; then
     hb_step "Already live, in a newer release"
     hb_info "${TAG} is part of ${CURRENT}, which is serving. Nothing to do."
     return 0
@@ -116,8 +115,8 @@ cmd_deploy() {
   fi
 
   hb_step "Checking out ${TAG}"
-  "${GIT}" -C "${HB_REPO}" checkout --quiet --detach "${SHA}"
-  hb_info "$("${GIT}" -C "${HB_REPO}" log -1 --format='%h %s')"
+  "${HB_GIT_BIN}" -C "${HB_REPO}" checkout --quiet --detach "${SHA}"
+  hb_info "$("${HB_GIT_BIN}" -C "${HB_REPO}" log -1 --format='%h %s')"
 
   hb_step "Rendering the stack"
   hb_render_stack "$(hb_color_upstream "${LIVE_COLOR}")"
@@ -205,7 +204,7 @@ ${SMOKE_OUTPUT}"
 
   hb_step "Deployed"
   hb_info "live     ${HB_IMAGE_NAME}:${TAG} as app-${CANDIDATE}"
-  hb_info "commit   $("${GIT}" -C "${HB_REPO}" log -1 --format='%h %s')"
+  hb_info "commit   $("${HB_GIT_BIN}" -C "${HB_REPO}" log -1 --format='%h %s')"
   hb_info "public   https://${HB_SERVER_NAME}${HB_HEALTH_PATH}"
   hb_hint "roll back: hb rollback"
 }

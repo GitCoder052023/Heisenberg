@@ -17,8 +17,7 @@
 # hb-help:      pause    stop deploying pushes until resume (deploys by hand still work)
 # hb-help:      resume
 
-# shellcheck source=../deploy.sh
-source "${HB_HOME}/lib/deploy.sh"
+hb_use state lock compose checkout github gates incident
 
 _log() { printf '[%s] %s\n' "$(hb_now_utc)" "$*"; }
 _log_lines() { while IFS= read -r l; do [[ -n "${l}" ]] && _log "${l# *}"; done; return 0; }
@@ -72,12 +71,12 @@ cmd_watch() {
   if hb_autodeploy_paused; then _log "paused; skipping"; return 0; fi
   if [[ -f "${HB_STATE}/offline" ]]; then _log "offline (hb pause); skipping"; return 0; fi
   [[ -d "${HB_REPO}/.git" ]] || { _log "no production checkout yet (the first hb deploy makes it); skipping"; return 0; }
-  "${DOCKER}" info >/dev/null 2>&1 || { _log "Docker is not running; skipping"; return 0; }
+  "${HB_DOCKER_BIN}" info >/dev/null 2>&1 || { _log "Docker is not running; skipping"; return 0; }
   hb_deploy_in_progress && { _log "a deploy is running; skipping"; return 0; }
 
   # A fetch that keeps failing means pushes silently stop deploying; say so once.
   local failing_file="${HB_STATE}/fetch-failing-since"
-  if ! "${GIT}" -C "${HB_REPO}" fetch --prune --quiet origin >/dev/null 2>&1; then
+  if ! "${HB_GIT_BIN}" -C "${HB_REPO}" fetch --prune --quiet origin >/dev/null 2>&1; then
     [[ -f "${failing_file}" ]] || date +%s >"${failing_file}"
     local failing=$((($(date +%s) - $(cat "${failing_file}")) / 60))
     _log "fetch failed (${failing}m so far); skipping"
@@ -93,7 +92,7 @@ cmd_watch() {
   _watch_post_release
 
   local remote_sha remote_tag
-  remote_sha="$("${GIT}" -C "${HB_REPO}" rev-parse --verify --quiet "origin/${HB_BRANCH}" || true)"
+  remote_sha="$("${HB_GIT_BIN}" -C "${HB_REPO}" rev-parse --verify --quiet "origin/${HB_BRANCH}" || true)"
   [[ -n "${remote_sha}" ]] || { _log "origin/${HB_BRANCH} not found; skipping"; return 0; }
   remote_tag="${remote_sha:0:12}"
 
@@ -131,8 +130,8 @@ cmd_watch() {
 
   _log "new commit ${remote_tag} on ${HB_BRANCH}; settling for ${HB_SETTLE_SECONDS}s"
   sleep "${HB_SETTLE_SECONDS}"
-  "${GIT}" -C "${HB_REPO}" fetch --prune --quiet origin >/dev/null 2>&1 || true
-  local settled; settled="$("${GIT}" -C "${HB_REPO}" rev-parse --verify --quiet "origin/${HB_BRANCH}" || echo "${remote_sha}")"
+  "${HB_GIT_BIN}" -C "${HB_REPO}" fetch --prune --quiet origin >/dev/null 2>&1 || true
+  local settled; settled="$("${HB_GIT_BIN}" -C "${HB_REPO}" rev-parse --verify --quiet "origin/${HB_BRANCH}" || echo "${remote_sha}")"
   [[ "${settled}" != "${remote_sha}" ]] && _log "superseded by ${settled:0:12}"
 
   _log "deploying ${settled:0:12}"

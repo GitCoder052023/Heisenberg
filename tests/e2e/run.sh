@@ -161,7 +161,12 @@ check "TRACE is refused (405)" test "$(code -X TRACE -H 'Host: api.e2e.example.c
 check "dotfiles closed (no response)" bash -c "! curl -s --max-time 3 -H 'Host: api.e2e.example.com' http://127.0.0.1:18090/.env >/dev/null 2>&1"
 check "plain http is redirected to https (301)" test "$(code -H 'Host: api.e2e.example.com' -H 'X-Forwarded-Proto: http' http://127.0.0.1:18090/)" = 301
 check "security headers present" bash -c "curl -sI -H 'Host: api.e2e.example.com' http://127.0.0.1:18090/ | grep -qi '^x-content-type-options: nosniff'"
-check "only the gateway publishes, on loopback" bash -c "docker ps --filter label=io.heisenberg.app=e2e --format '{{.Ports}}' | grep -v '^\$' | grep -vq '127.0.0.1' && exit 1 || exit 0"
+published() {   # every host port mapping of the app's containers (published, not merely exposed)
+  local c
+  for c in $(docker ps -q --filter label=io.heisenberg.app=e2e); do docker port "${c}"; done
+}
+export -f published
+check "only the gateway publishes, and only on loopback" bash -c "[ \"\$(published | grep -vc '127.0.0.1:')\" = 0 ] && [ \"\$(published | wc -l | tr -d ' ')\" = 2 ]"
 check "the app container runs read-only" bash -c "[ \"\$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' \$(docker ps -q --filter label=io.heisenberg.app=e2e --filter label=io.heisenberg.role=app | head -1))\" = true ]"
 
 say "10. The in-container guard"

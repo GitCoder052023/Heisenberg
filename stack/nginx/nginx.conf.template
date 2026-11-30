@@ -1,0 +1,94 @@
+# Heisenberg gateway -- rendered by hb from stack/nginx/nginx.conf.template.
+# Do not edit the rendered copy: it is rewritten on every deploy.
+
+worker_processes      auto;
+worker_rlimit_nofile  8192;
+pid /var/run/nginx.pid;
+error_log /dev/stderr warn;
+
+events {
+    worker_connections  4096;
+    multi_accept        on;
+}
+
+http {
+    include       /etc/nginx/mime.types;
+    default_type  application/json;
+    server_tokens off;
+
+    # --- The real client address ------------------------------------------------
+    # cloudflared reaches nginx through Docker's port forwarding, so the peer is
+    # the bridge gateway, inside __TRUSTED_PEER_CIDR__. Only from there is
+    # CF-Connecting-IP believed; Cloudflare sets it and strips any copy a client
+    # sends. Without this every visitor would share one rate-limit bucket.
+    set_real_ip_from  __TRUSTED_PEER_CIDR__;
+    set_real_ip_from  127.0.0.1;
+    real_ip_header    CF-Connecting-IP;
+    real_ip_recursive off;
+
+    log_format heisenberg_json escape=json
+        '{'
+          '"ts":"$time_iso8601",'
+          '"client_ip":"$remote_addr",'
+          '"cf_ray":"$http_cf_ray",'
+          '"cf_country":"$http_cf_ipcountry",'
+          '"request_id":"$request_id",'
+          '"method":"$request_method",'
+          '"host":"$host",'
+          '"uri":"$uri",'
+          '"status":$status,'
+          '"bytes_sent":$body_bytes_sent,'
+          '"duration_s":$request_time,'
+          '"upstream":"$upstream_addr",'
+          '"upstream_status":"$upstream_status",'
+          '"upstream_time_s":"$upstream_response_time",'
+          '"user_agent":"$http_user_agent"'
+        '}';
+    access_log /dev/stdout heisenberg_json;
+
+    sendfile        on;
+    tcp_nopush      on;
+    tcp_nodelay     on;
+
+    # Slow-client protection: a home uplink cannot afford to hold sockets open
+    # for clients that trickle bytes.
+    client_header_timeout       10s;
+    client_body_timeout         15s;
+    send_timeout                30s;
+    keepalive_timeout           65s;
+    keepalive_requests          1000;
+    reset_timedout_connection   on;
+    client_max_body_size        __MAX_BODY__;
+    client_body_buffer_size     128k;
+    client_header_buffer_size   4k;
+    large_client_header_buffers 4 16k;
+
+    limit_req_zone  $binary_remote_addr zone=hb_app:10m  rate=__RATE__;
+    limit_req_zone  $binary_remote_addr zone=hb_hook:1m  rate=__HOOK_RATE__;
+    limit_conn_zone $binary_remote_addr zone=hb_conn:10m;
+    limit_req_status  429;
+    limit_conn_status 429;
+    limit_req_log_level warn;
+
+    # Methods outside the allow-list get 405 before reaching the app.
+    map $request_method $hb_bad_method {
+        default  1;
+__METHOD_MAP__
+    }
+
+    upstream hb_app {
+        server __UPSTREAM__ max_fails=3 fail_timeout=10s;
+        keepalive            64;
+        keepalive_requests   1000;
+        keepalive_timeout    60s;
+    }
+
+    gzip              on;
+    gzip_vary         on;
+    gzip_proxied      any;
+    gzip_comp_level   5;
+    gzip_min_length   1024;
+    gzip_types        application/json application/javascript text/plain text/css text/xml image/svg+xml;
+
+    include /etc/nginx/heisenberg/servers/*.conf;
+}

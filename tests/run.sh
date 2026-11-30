@@ -14,6 +14,9 @@ export HB_HOME="${ROOT}"
 export HB_NO_COLOR=1 NO_COLOR=1
 HB="${ROOT}/bin/hb"
 export HB
+# Tests swap HOME for a temporary one; keep Docker finding its CLI plugins
+# (compose) and contexts in the real one.
+export DOCKER_CONFIG="${DOCKER_CONFIG:-${HOME}/.docker}"
 
 suites=()
 if (($#)); then

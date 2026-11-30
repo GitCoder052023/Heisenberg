@@ -1,0 +1,41 @@
+# Heisenberg Redis -- rendered from stack/redis/redis.conf.template.
+# Reachable only on the compose internal network, which has no route out and
+# publishes nothing, so binding all interfaces inside the container is safe.
+bind 0.0.0.0
+protected-mode no
+port 6379
+tcp-keepalive 300
+timeout 0
+daemonize no
+loglevel notice
+logfile ""
+dir /data
+
+save 900 1
+save 300 10
+save 60 10000
+stop-writes-on-bgsave-error no
+appendonly yes
+appendfsync everysec
+
+maxmemory __MAX_MEMORY__
+# noeviction (default) refuses writes when full instead of silently dropping
+# keys, which is right for queues and sessions; set HB_REDIS_EVICTION to
+# allkeys-lru for a pure cache.
+maxmemory-policy __EVICTION__
+
+requirepass __PASSWORD__
+
+# Commands an app never needs in production and an attacker always wants.
+rename-command FLUSHALL ""
+rename-command FLUSHDB ""
+rename-command CONFIG ""
+rename-command DEBUG ""
+rename-command MODULE ""
+rename-command REPLICAOF ""
+rename-command SLAVEOF ""
+rename-command SHUTDOWN ""
+
+maxclients 1000
+slowlog-log-slower-than 10000
+slowlog-max-len 128

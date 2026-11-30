@@ -148,6 +148,8 @@ hb_validate_config() {
     _hb_match "${m}" '^[0-9]+[kmg]$' "must be a size such as 512m or 2g"
   done
   _hb_match HB_REDIS_MAX_MEMORY '^[0-9]+(kb|mb|gb)$' "must be a Redis size such as 256mb"
+  _hb_match HB_REDIS_EVICTION '^(noeviction|allkeys-lru|allkeys-lfu|volatile-lru|volatile-lfu|volatile-ttl|allkeys-random|volatile-random)$' \
+    "must be a Redis maxmemory-policy such as noeviction or allkeys-lru"
 
   for n in HB_APP_READ_ONLY HB_REUSE_TESTED_IMAGE HB_REDIS HB_HSTS; do
     _hb_onoff "${n}"
@@ -165,7 +167,11 @@ hb_validate_config() {
   _hb_match HB_SUBNET '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$' "must be an IPv4 CIDR such as 172.28.0.0/16"
   _hb_match HB_ALLOWED_METHODS '^[A-Z]+( [A-Z]+)*$' "must be upper-case HTTP methods separated by spaces"
   [[ -z "${HB_SECURITY_CONTACT}" ]] || _hb_match HB_SECURITY_CONTACT '^[^@[:space:]"]+@[^@[:space:]"]+\.[a-z]{2,}$' "must be an email address"
-  [[ "${HB_CSP}" != *'"'* && "${HB_CSP}" != *$'\n'* ]] || _hb_bad "HB_CSP may not contain double quotes or newlines"
+  [[ "${HB_CSP}" != *'"'* && "${HB_CSP}" != *$'\n'* && "${HB_CSP}" != *'$'* ]] || \
+    _hb_bad "HB_CSP may not contain double quotes, \$ or newlines"
+  _hb_match HB_NGINX_IMAGE '^[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?(@sha256:[a-f0-9]{64})?$' "must be an image reference"
+  _hb_match HB_REDIS_IMAGE '^[a-z0-9./_-]+(:[A-Za-z0-9._-]+)?(@sha256:[a-f0-9]{64})?$' "must be an image reference"
+  _hb_match HB_IMAGE_NAME '^[a-z0-9]+([._/-][a-z0-9]+)*$' "must be a lowercase image name"
   [[ "${HB_READY_MATCH}" != *$'\n'* ]] || _hb_bad "HB_READY_MATCH may not contain newlines"
   _hb_match HB_LABEL_PREFIX '^[a-z0-9]+(\.[a-z0-9-]+)+$' "must be a reverse-DNS prefix such as io.heisenberg"
   _hb_match HB_BRANCH '^[A-Za-z0-9._/-]+$' "must be a branch name"

@@ -1,0 +1,232 @@
+// =============================================================================
+// Heisenberg -- Grafana Alloy: container and host logs into Loki.
+// Rendered by `hb obs render`; do not edit. Source: observability/alloy/config.alloy.template
+// =============================================================================
+// Promtail reached end of life in March 2026; Alloy is its replacement.
+//
+// What it does:
+//   1. Tails the json-file logs of the app stack's containers and this stack's
+//      own, through the read-only Docker socket proxy. Nothing else on the host
+//      (other projects, CI containers) is shipped.
+//   2. Labels each stream with low-cardinality labels only: stack (app|obs),
+//      project, service (app|nginx|redis|...; both app colours are "app"),
+//      color, container, stream, and level for the app. Request ids, routes and
+//      status codes stay in the line, where `| json` in LogQL reads them; as
+//      labels they would create a stream per request.
+//   3. Counts log lines for Prometheus (hb_log_*), which is how alerts fire on
+//      a log line: gateway 5xx, app errors, crash lines.
+//   4. Tails the launchd agents' logs (tunnel, watcher, governor) from the host.
+//
+// Exposes its own metrics, and the hb_log_* counters, on :12345.
+// =============================================================================
+
+// --- Containers --------------------------------------------------------------
+
+discovery.docker "containers" {
+	host             = "tcp://docker-socket-proxy:2375"
+	refresh_interval = "15s"
+}
+
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+		regex         = "__APP_PROJECT__"
+		target_label  = "stack"
+		replacement   = "app"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+		regex         = "__OBS_PROJECT__"
+		target_label  = "stack"
+		replacement   = "obs"
+	}
+
+	rule {
+		source_labels = ["stack"]
+		regex         = "app|obs"
+		action        = "keep"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+		target_label  = "project"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "app-(blue|green)"
+		target_label  = "color"
+	}
+
+	rule {
+		source_labels = ["service"]
+		regex         = "app-(blue|green)"
+		target_label  = "service"
+		replacement   = "app"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_log_stream"]
+		target_label  = "stream"
+	}
+}
+
+loki.source.docker "containers" {
+	host             = "tcp://docker-socket-proxy:2375"
+	targets          = discovery.relabel.containers.output
+	relabel_rules    = discovery.relabel.containers.rules
+	refresh_interval = "15s"
+	forward_to       = [loki.process.containers.receiver]
+}
+
+loki.process "containers" {
+	forward_to = [loki.write.loki.receiver]
+
+	// --- The app. Heisenberg does not know its log format, so the level comes
+	// from a JSON `level` or `severity` field when the line is JSON (pino's
+	// numbers included), else from a level word among the first few tokens of
+	// a plain-text line. It becomes a label with a handful of values.
+	stage.match {
+		selector = "{stack=\"app\", service=\"app\"}"
+
+		// A JSON line starts with "{", so the plain-text pattern never matches
+		// one, and the JSON stage leaves a plain-text line alone.
+		stage.regex {
+			expression = "(?i)^(?:\\S+\\s+){0,3}\\[?(?P<level>trace|debug|info|notice|warn|warning|error|err|fatal|panic|critical|crit)\\b"
+		}
+
+		stage.json {
+			expressions = {level = "level || severity || lvl"}
+		}
+
+		stage.template {
+			source   = "level"
+			template = "{{ with .Value }}{{ $l := ToLower (print .) }}{{ if eq $l \"10\" \"trace\" }}trace{{ else if eq $l \"20\" \"debug\" }}debug{{ else if eq $l \"30\" \"info\" \"notice\" }}info{{ else if eq $l \"40\" \"warn\" \"warning\" }}warn{{ else if eq $l \"50\" \"error\" \"err\" }}error{{ else if eq $l \"60\" \"fatal\" \"panic\" \"critical\" \"crit\" }}fatal{{ else }}other{{ end }}{{ end }}"
+		}
+
+		stage.labels {
+			values = {level = ""}
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "lines_total"
+				prefix            = "hb_log_"
+				description       = "App log lines, by level."
+				match_all         = true
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+		}
+
+		// HB_CRASH_PATTERN: the same lines that fail a deploy's soak. The capture
+		// exists only on a matching line, and the counter moves only when it does.
+		stage.regex {
+			expression = "(?P<crash>(?:__CRASH_PATTERN__))"
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "crash_lines_total"
+				prefix            = "hb_log_"
+				description       = "App log lines matching HB_CRASH_PATTERN."
+				source            = "crash"
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+		}
+	}
+
+	// --- The gateway: its JSON access log on stdout, the error log on stderr.
+	stage.match {
+		selector = "{stack=\"app\", service=\"nginx\", stream=\"stdout\"}"
+
+		stage.regex {
+			expression = "\"status\":(?P<status_digit>[1-5])\\d\\d,"
+		}
+
+		stage.json {
+			expressions = {duration_s = "duration_s"}
+		}
+
+		stage.template {
+			source   = "status_class"
+			template = "{{ if .status_digit }}{{ .status_digit }}xx{{ end }}"
+		}
+
+		stage.labels {
+			values = {status_class = ""}
+		}
+
+		stage.metrics {
+			metric.counter {
+				name              = "nginx_responses_total"
+				prefix            = "hb_log_"
+				description       = "Responses the gateway logged, by status class."
+				match_all         = true
+				action            = "inc"
+				max_idle_duration = "24h"
+			}
+
+			metric.histogram {
+				name              = "nginx_request_duration_seconds"
+				prefix            = "hb_log_"
+				description       = "Request time as the gateway logged it, by status class."
+				source            = "duration_s"
+				buckets           = [0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60]
+				max_idle_duration = "24h"
+			}
+		}
+
+		// A label per status class would multiply the gateway's streams by five
+		// for a value `| json` already reads from the line.
+		stage.label_drop {
+			values = ["status_class"]
+		}
+	}
+}
+
+// --- Host logs: the launchd agents (HB_LOG_DIR) --------------------------------
+
+local.file_match "host" {
+	path_targets = [
+		{"__path__" = "/host-logs/tunnel.log", "service" = "tunnel", "stack" = "host"},
+		{"__path__" = "/host-logs/watch.log", "service" = "watch", "stack" = "host"},
+		{"__path__" = "/host-logs/governor.log", "service" = "governor", "stack" = "host"},
+	]
+}
+
+loki.source.file "host" {
+	targets    = local.file_match.host.targets
+	forward_to = [loki.process.host.receiver]
+}
+
+loki.process "host" {
+	forward_to = [loki.write.loki.receiver]
+
+	// The watcher writes these every poll when there is nothing to ship.
+	stage.drop {
+		expression = "\\] (up to date \\(|paused; skipping|offline \\(hb pause\\); skipping|a deploy is running; skipping)"
+	}
+}
+
+// --- Out ----------------------------------------------------------------------
+
+loki.write "loki" {
+	endpoint {
+		url = "http://loki:3100/loki/api/v1/push"
+	}
+}

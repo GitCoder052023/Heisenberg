@@ -1,0 +1,95 @@
+# ==============================================================================
+# Heisenberg -- Loki (single binary, filesystem storage). Rendered by
+# `hb obs render`; do not edit. Source: observability/loki/loki.yml.template
+# ==============================================================================
+# RETENTION IS A POLICY DECISION, NOT A TUNING KNOB.
+#
+#   The app's and the gateway's logs hold client IP addresses, which are
+#   personal data in many jurisdictions. Keep them as long as your privacy
+#   policy (or the law you answer to) says, and no longer: set
+#   HB_LOG_RETENTION_DAYS to that. The compactor deletes older lines on its
+#   own. This stack's own container logs hold no personal data and are kept
+#   for at most 31 days.
+#
+# Chunks are gzip-compressed: a small API's logs are a few MB a day stored.
+# Everything lives on the Docker VM's disk; the disk alerts watch it.
+# ==============================================================================
+
+auth_enabled: false
+
+server:
+  http_listen_port: 3100
+  grpc_listen_port: 9096
+  log_level: warn
+
+common:
+  instance_addr: 127.0.0.1
+  path_prefix: /loki
+  replication_factor: 1
+  storage:
+    filesystem:
+      chunks_directory: /loki/chunks
+      rules_directory: /loki/rules
+  ring:
+    kvstore:
+      store: inmemory
+
+schema_config:
+  configs:
+    - from: "2024-01-01"
+      store: tsdb
+      object_store: filesystem
+      schema: v13
+      index:
+        prefix: index_
+        period: 24h
+
+ingester:
+  chunk_encoding: gzip
+  # Bigger, fewer chunks compress better and keep the file count down over
+  # months; at this volume a stream fills slowly, so idle streams flush on age.
+  chunk_target_size: 1572864
+  chunk_idle_period: 2h
+  max_chunk_age: 2h
+
+limits_config:
+  retention_period: __RETENTION_HOURS__h
+  retention_stream:
+    - selector: '{stack="obs"}'
+      priority: 1
+      period: __OBS_RETENTION_HOURS__h
+  # On first start Alloy back-fills what Docker still holds (json-file keeps up
+  # to 100 MB per container: weeks, at this volume). Lines older than this are
+  # a replay from a stale position and are refused.
+  reject_old_samples: true
+  reject_old_samples_max_age: __REJECT_OLD_HOURS__h
+  ingestion_rate_mb: 4
+  ingestion_burst_size_mb: 8
+  max_query_lookback: __RETENTION_HOURS__h
+  max_query_length: __RETENTION_HOURS__h
+  allow_structured_metadata: true
+  volume_enabled: true
+
+compactor:
+  working_directory: /loki/compactor
+  compaction_interval: 10m
+  retention_enabled: true
+  retention_delete_delay: 2h
+  retention_delete_worker_count: 20
+  delete_request_store: filesystem
+
+query_range:
+  results_cache:
+    cache:
+      embedded_cache:
+        enabled: true
+        max_size_mb: 64
+
+pattern_ingester:
+  enabled: false
+
+ruler:
+  enable_api: false
+
+analytics:
+  reporting_enabled: false

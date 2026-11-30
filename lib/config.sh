@@ -213,6 +213,7 @@ hb_validate_config() {
     _hb_bad "HB_RUNNERS_MACOS=on needs HB_RUNNERS=on (the macOS runner is scaled with the others)"
   fi
   # --- end CI runners ------------------------------------------------------------
+  _hb_validate_obs
 
   local p
   for p in HB_ROOT HB_REPO HB_STATE HB_RENDERED HB_ENV_FILE HB_LOG_DIR; do
@@ -221,6 +222,31 @@ hb_validate_config() {
   done
 
   ((${#HB_CONFIG_ERRORS[@]} == 0))
+}
+
+# --- Observability (hb obs) ------------------------------------------------------
+# The ports and retention days are checked with the rest above; these are the
+# settings only the observability stack reads.
+_hb_validate_obs() {
+  _hb_match HB_OBS_PROJECT '^[a-z0-9][a-z0-9_-]*$' "must be a compose project name: lowercase letters, digits, - and _"
+  [[ "${HB_OBS_PROJECT}" != "${HB_COMPOSE_PROJECT}" ]] || \
+    _hb_bad "HB_OBS_PROJECT must differ from HB_COMPOSE_PROJECT: the observability stack is a project of its own"
+  [[ "${HB_OBS_ENV_FILE}" == /* && "${HB_OBS_ENV_FILE}" != *' '* ]] || \
+    _hb_bad "HB_OBS_ENV_FILE='${HB_OBS_ENV_FILE}': must be an absolute path without spaces"
+  local d
+  for d in HB_LOG_RETENTION_DAYS HB_METRICS_RETENTION_DAYS; do
+    [[ "${!d}" =~ ^[0-9]+$ ]] && ((${!d} < 1)) && _hb_bad "${d} must be at least 1"
+  done
+  _hb_match HB_METRICS_RETENTION_SIZE '^[1-9][0-9]*(MB|GB|TB)$' "must be a size such as 8GB or 500MB"
+  _hb_match HB_OBS_TIMEZONE '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$' "must be an IANA time zone such as UTC or Europe/Berlin"
+  # Rendered into double-quoted YAML, so no quote, backslash or backtick.
+  local u url_re='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[^[:space:]"`\]*)?$'
+  for u in ${HB_OBS_PROBE_URLS}; do
+    [[ "${u}" =~ ${url_re} ]] || _hb_bad "HB_OBS_PROBE_URLS: '${u}' must be an http(s) URL"
+  done
+  # Alloy counts crash lines with this pattern, inside one of its strings.
+  [[ "${HB_CRASH_PATTERN}" != *$'\n'* ]] || _hb_bad "HB_CRASH_PATTERN may not contain newlines"
+  return 0
 }
 
 # Validates and stops with every problem listed.

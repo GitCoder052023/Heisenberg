@@ -1,0 +1,27 @@
+{{/*
+  Heisenberg -- the Telegram message for one incident (one alert group).
+  Rendered by `hb obs render` with HB_OBS_TIMEZONE; do not edit the copy.
+  HTML parse mode: every value that did not come from the rule files is
+  escaped, so a label containing < or & cannot break the message.
+*/}}
+
+{{ define "hb.esc" }}{{ . | reReplaceAll "&" "&amp;" | reReplaceAll "<" "&lt;" | reReplaceAll ">" "&gt;" }}{{ end }}
+
+{{ define "hb.telegram.message" -}}
+{{ if eq .Status "firing" -}}
+{{ if eq .CommonLabels.severity "critical" }}🔴{{ else }}🟠{{ end }} <b>{{ template "hb.esc" (or .CommonLabels.app "app") }} {{ template "hb.esc" (or .CommonLabels.incident "alert") }}: {{ len .Alerts.Firing }} firing</b>
+{{- else -}}
+✅ <b>{{ template "hb.esc" (or .CommonLabels.app "app") }} {{ template "hb.esc" (or .CommonLabels.incident "alert") }}: resolved</b>
+{{- end }}
+{{ range .Alerts.Firing }}
+<b>{{ template "hb.esc" .Annotations.summary }}</b> [{{ .Labels.severity }}]
+{{ template "hb.esc" .Annotations.description }}
+Since {{ .StartsAt | tz "__TIMEZONE__" | date "02 Jan 15:04 MST" }}
+{{- if .Annotations.first_response }}
+→ <code>{{ template "hb.esc" .Annotations.first_response }}</code>
+{{- end }}
+{{ end -}}
+{{ range .Alerts.Resolved }}
+✓ {{ template "hb.esc" .Annotations.summary }} (resolved {{ .EndsAt | tz "__TIMEZONE__" | date "15:04 MST" }})
+{{- end }}
+{{- end }}

@@ -1,0 +1,64 @@
+# ==============================================================================
+# Heisenberg -- Alertmanager routing. Rendered by `hb obs render`; do not edit.
+# Source: observability/alertmanager/alertmanager.yml.template
+# ==============================================================================
+# One incident is one message:
+#   - alerts group by `incident`, so the public probe, the origin probe and the
+#     5xx rate failing together arrive as a single message;
+#   - group_wait lets the rest of an incident arrive before the first send;
+#   - group_interval caps updates to one per group every 5 minutes;
+#   - repeat_interval re-sends a still-firing incident every 2h (critical) or
+#     12h (warning), not every evaluation;
+#   - inhibition mutes the symptoms when the cause is already firing.
+#
+# The bot token is never in this file: Alertmanager reads it from a secrets
+# directory (bot_token_file) rendered from HB_OBS_ENV_FILE.
+# ==============================================================================
+
+global:
+  resolve_timeout: 5m
+
+templates:
+  - /etc/alertmanager/templates/*.tmpl
+
+route:
+  receiver: telegram
+  group_by: [incident]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 12h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: telegram
+      repeat_interval: 2h
+
+inhibit_rules:
+  # Planned downtime (hb pause) stops the tunnel on purpose, and with
+  # --stop-app the containers too: everything that follows is expected.
+  - source_matchers: [alertname="PlannedDowntime"]
+    target_matchers: [incident=~"app|edge"]
+  - source_matchers: [alertname="PlannedDowntime"]
+    target_matchers: [alertname="ScrapeTargetDown", job=~"tunnel|nginx"]
+  # The tunnel is the cause; the public probe failing is its symptom.
+  - source_matchers: [alertname="TunnelDown"]
+    target_matchers: [alertname="PublicEndpointDown"]
+  # No app container, or no gateway: every app symptom follows from that.
+  - source_matchers: [alertname="ContainerMissing", service=~"app|nginx"]
+    target_matchers:
+      - alertname=~"PublicEndpointDown|OriginNotReady|AppMetricsUnavailable|GatewayHigh5xxRate"
+  # Redis down usually makes readiness fail.
+  - source_matchers: [alertname="RedisDown"]
+    target_matchers: [alertname="OriginNotReady"]
+  - source_matchers: [alertname="ContainerMissing", service="redis"]
+    target_matchers: [alertname="OriginNotReady"]
+  # Within one incident, a critical alert silences its warnings.
+  - source_matchers: [severity="critical"]
+    target_matchers: [severity="warning"]
+    equal: [incident]
+  - source_matchers: [alertname="DiskSpaceCritical"]
+    target_matchers: [alertname="DiskSpaceLow"]
+    equal: [disk]
+
+receivers:
+  - name: telegram
+__TELEGRAM_RECEIVER__

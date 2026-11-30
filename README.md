@@ -1,11 +1,9 @@
-# hostkit
-
-> Working name. Rename before the first public release.
+# Heisenberg
 
 **Production-grade self-hosting for your backend on a Mac you already own — for the
 months when you have few users and no reason to pay for a cloud server.**
 
-hostkit runs a Dockerised backend on a Mac (Apple Silicon) behind a Cloudflare
+Heisenberg runs a Dockerised backend on a Mac (Apple Silicon) behind a Cloudflare
 Tunnel and gives it what a real production setup has:
 
 - **Nothing exposed.** The Mac dials *out* to Cloudflare. No open ports, no static
@@ -32,7 +30,7 @@ with its tests and the list of bugs it has already caused (and how each was fixe
 
 Use it while your users fit on one machine and some downtime is acceptable. Move
 to a cloud server when you need redundancy, a data-centre uplink, or a backend
-that sits next to your database. hostkit's deploy model is built to move with you
+that sits next to your database. Heisenberg's deploy model is built to move with you
 (see `docs/`).
 
 ## Status

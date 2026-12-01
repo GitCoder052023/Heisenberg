@@ -4,11 +4,13 @@
 .env.*
 app.env
 observability.env
+dash.env
 *.pem
 *.key
 
 # Local state
 .state/
 node_modules/
+*.tsbuildinfo
 .DS_Store
 graphify-out/

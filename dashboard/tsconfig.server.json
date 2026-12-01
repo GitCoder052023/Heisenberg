@@ -1,0 +1,32 @@
+{
+  // The parts Node runs directly, with its own TypeScript support: the
+  // dashboard's server, the shared core in lib/node, the MCP server and their
+  // tests. Node strips types without checking them, so this is the check; and
+  // erasableSyntaxOnly keeps out the syntax Node cannot strip (enums,
+  // parameter properties, namespaces).
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.server.tsbuildinfo",
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "rootDir": "..",
+    "types": ["node"],
+    "typeRoots": ["./node_modules/@types"],
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": false,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "emitDeclarationOnly": true,
+    "declaration": true,
+    "outDir": "./node_modules/.tmp/server-types",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true
+  },
+  "include": ["server/**/*.ts", "../lib/node/**/*.ts", "../tests/node/**/*.ts", "../mcp/**/*.ts"]
+}

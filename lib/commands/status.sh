@@ -54,11 +54,12 @@ cmd_status() {
 
   echo
   local ready code
-  ready="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${HB_ADMIN_PORT}${HB_READY_PATH}" 2>/dev/null || echo 000)"
-  _row "ready (local)" "${ready}"
+  # curl prints 000 itself when it cannot connect; || true only keeps set -e quiet.
+  ready="$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:${HB_ADMIN_PORT}${HB_READY_PATH}" 2>/dev/null || true)"
+  _row "ready (local)" "${ready:-000}"
   if ((public)); then
-    code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "https://${HB_SERVER_NAME}${HB_HEALTH_PATH}" 2>/dev/null || echo 000)"
-    _row "public" "https://${HB_SERVER_NAME}${HB_HEALTH_PATH} -> ${code}"
+    code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "https://${HB_SERVER_NAME}${HB_HEALTH_PATH}" 2>/dev/null || true)"
+    _row "public" "https://${HB_SERVER_NAME}${HB_HEALTH_PATH} -> ${code:-000}"
   fi
   [[ "${ready}" == 2* || -z "${current}" ]]
 }

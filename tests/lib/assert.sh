@@ -65,7 +65,7 @@ write_config() {
       'source "$1" && for v in $(compgen -v HB_); do printf "%s\0%s\0" "$v" "${!v}"; done' _ "${WORK}/.settings.sh"
   )
   out="$(/usr/bin/osascript -l JavaScript "${HB_HOME}/lib/manifest.js" from-env \
-    "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" "" "${pairs[@]}")"
+    "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" "" ${pairs[@]+"${pairs[@]}"})"
   [[ "${out}" == "#ok"* ]] || { echo "write_config: ${out}" >&2; return 1; }
   tail -n +3 <<<"${out}" >"${WORK}/heisenberg.json"
   rm -f "${WORK}/.settings.sh"

@@ -7,6 +7,8 @@
 # hb-help:    says how to fix each problem. Exits 1 when something would stop a
 # hb-help:    deploy; with --strict, warnings count too.
 
+hb_use nodejs
+
 _doc_ok=0; _doc_warn=0; _doc_bad=0
 
 _ok()   { _doc_ok=$((_doc_ok + 1));     printf '  %sok%s    %s\n' "${HB_GREEN}" "${HB_RESET}" "$1"; }
@@ -47,7 +49,13 @@ _doc_tools() {
   done
   if hb_have "${HB_DOCKER_BIN}"; then _ok "docker installed"; else _bad "docker not found (${HB_DOCKER_BIN})" "install Docker Desktop: https://docs.docker.com/desktop/setup/install/mac-install/"; fi
   if hb_have "${HB_CLOUDFLARED_BIN}"; then _ok "cloudflared installed"; else _warn "cloudflared not found; needed to put the backend on the internet" "brew install cloudflared"; fi
-  if hb_have "${HB_NODE_BIN}"; then _ok "node installed (resource governor)"; else _warn "node not found; the resource governor will not run" "brew install node"; fi
+  if hb_have "${HB_NODE_BIN}"; then
+    local nv; nv="$("${HB_NODE_BIN}" -p 'process.versions.node' 2>/dev/null || true)"
+    if hb_node_version_ok "${nv}"; then _ok "node ${nv} (resource governor, hb dash, hb mcp)"
+    else _warn "node ${nv:-?}: the governor runs, but hb dash and hb mcp need ${HB_NODE_MIN} or later" "brew upgrade node"; fi
+  else
+    _warn "node not found; the resource governor, hb dash and hb mcp will not run" "brew install node"
+  fi
   if [[ "${HB_CI_GATE}" == "required" || "${HB_INCIDENTS}" == "github" ]]; then
     if ! hb_have "${HB_GH_BIN}"; then
       _bad "gh not found; the CI gate and incident reports need it" "brew install gh && gh auth login"

@@ -63,6 +63,11 @@ export class Hb {
       running: this.actions.running(),
       alerts,
       github: this.gh.enabled,
+      githubRepo: this.gh.enabled ? this.settings.githubRepo : '',
+      ciCheck: this.settings.ciCheck,
+      ciRequired: this.settings.ciRequired,
+      branch: this.settings.branch,
+      imageName: this.settings.imageName,
     };
   }
 

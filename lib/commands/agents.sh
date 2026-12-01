@@ -1,24 +1,28 @@
 # hb-command: agents
-# hb-summary: Install, remove or inspect the launchd agents (tunnel, watcher, governor)
+# hb-summary: Install, remove or inspect the launchd agents (tunnel, watcher, governor, dashboard)
 # hb-config:  required
-# hb-usage:   hb agents install [tunnel|watch|governor ...] | uninstall [...] | status
+# hb-usage:   hb agents install [tunnel|watch|governor|dash ...] | uninstall [...] | status
 # hb-help:    tunnel    keeps cloudflared connected; restarted on any exit
 # hb-help:    watch     runs `hb watch` every autoDeploy.intervalSeconds (auto-deploy)
 # hb-help:    governor  shares the CPU with whoever is using the Mac (needs node)
+# hb-help:    dash      keeps the deployments dashboard (hb dash) running; opt-in
 # hb-help:
-# hb-help:    Without names, install/uninstall all three. They are user agents
+# hb-help:    Without names, install/uninstall the first three; dash only by name. They are user agents
 # hb-help:    (~/Library/LaunchAgents), so they run once you log in, as you; no
 # hb-help:    sudo. The containers themselves are kept running by Docker.
 
-hb_use host
+hb_use host nodejs
 
-_AGENTS="tunnel watch governor"
+_AGENTS="tunnel watch governor dash"
+# What install/uninstall/status mean without names. The dashboard is opt-in.
+_AGENTS_DEFAULT="tunnel watch governor"
 
 cmd_agents() {
   local action="${1:-status}"; (($#)) && shift
-  local names="${*:-${_AGENTS}}" n
+  local names="${*:-${_AGENTS_DEFAULT}}" n
+  [[ "${action}" == "status" && $# -eq 0 ]] && names="${_AGENTS}"
   for n in ${names}; do
-    case " ${_AGENTS} " in *" ${n} "*) ;; *) hb_fail "unknown agent: ${n} (tunnel, watch, governor)" ;; esac
+    case " ${_AGENTS} " in *" ${n} "*) ;; *) hb_fail "unknown agent: ${n} (tunnel, watch, governor, dash)" ;; esac
   done
   case "${action}" in
     install)   for n in ${names}; do _agent_install "${n}"; done ;;
@@ -57,6 +61,14 @@ _agent_install() {
         __APP_CPUS__ "${HB_APP_CPUS}" __APP_CPUS_MIN__ "${HB_APP_CPUS_MIN}" \
         __APP_MEMORY__ "${HB_APP_MEMORY}" __HOST_RESERVE_CPUS__ "${HB_HOST_RESERVE_CPUS}" \
         __DOCKER_SOCKET__ "${sock}" __LOG_DIR__ "${HB_LOG_DIR}" ;;
+    dash)
+      [[ -n "${HB_CONFIG_FILE}" ]] || hb_fail "the dashboard needs a config file path"
+      hb_use dash
+      hb_dash_prepare
+      hb_render_template "${HB_HOME}/host/launchd/dash.plist.template" "${plist}" \
+        __APP_NAME__ "${HB_APP_NAME}" __LABEL__ "${label}" __NODE_BIN__ "$(hb_require_node)" \
+        __SERVER_TS__ "${HB_HOME}/dashboard/server/main.ts" __CONFIG_FILE__ "${HB_CONFIG_FILE}" \
+        __PATH__ "${path}" __LOG_DIR__ "${HB_LOG_DIR}" ;;
   esac
   plutil -lint "${plist}" >/dev/null 2>&1 || ! hb_have plutil || hb_fail "rendered ${plist} is not a valid plist"
   hb_agent_load "${name}"

@@ -258,4 +258,11 @@ export interface Overview {
   running: ActionRecord[];
   alerts: string[];
   github: boolean;
+  /** owner/name on GitHub, '' when there is none. */
+  githubRepo: string;
+  /** The CI check deploys are gated on (ci.check), '' when there is none. */
+  ciCheck: string;
+  ciRequired: boolean;
+  branch: string;
+  imageName: string;
 }

@@ -14,7 +14,8 @@ _v_ok=0; _v_warn=0; _v_bad=0
 _vok()   { _v_ok=$((_v_ok + 1));     printf '  %sok%s    %s\n' "${HB_GREEN}" "${HB_RESET}" "$1"; }
 _vwarn() { _v_warn=$((_v_warn + 1)); printf '  %swarn%s  %s\n' "${HB_YELLOW}" "${HB_RESET}" "$1"; }
 _vbad()  { _v_bad=$((_v_bad + 1));   printf '  %sFAIL%s  %s\n' "${HB_RED}" "${HB_RESET}" "$1"; }
-_vcode() { curl -sS -o /dev/null -w '%{http_code}' --max-time "${HB_VERIFY_TIMEOUT:-5}" "$@" 2>/dev/null || echo 000; }
+# curl prints 000 itself when it cannot connect; || true only keeps set -e quiet.
+_vcode() { local c; c="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "${HB_VERIFY_TIMEOUT:-5}" "$@" 2>/dev/null || true)"; echo "${c:-000}"; }
 
 cmd_verify() {
   local local_only=0

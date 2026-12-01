@@ -53,6 +53,14 @@ hb deploy        # build, prove, cut over, watch, or roll back
   alert rules and dashboards (`hb obs`).
 - **Free CI.** Optional self-hosted GitHub Actions runners on the same Mac,
   started only while GitHub has work queued (`hb runners`).
+- **A deployments dashboard.** `hb dash` shows every commit from push to live:
+  its CI with the failing tests pulled to the top, each deploy stage by stage,
+  production's state and the runners, with buttons for deploy, rollback and
+  the rest. On this Mac only, behind a token.
+- **Made for AI agents too.** `hb mcp` is an MCP server that lets Claude Code
+  or any MCP client read production and drive deploys and rollbacks through
+  the same gates, and `hb skill install` gives agents a skill that knows how
+  to operate Heisenberg safely.
 
 ## Requirements
 
@@ -60,7 +68,8 @@ hb deploy        # build, prove, cut over, watch, or roll back
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - A domain on [Cloudflare](https://www.cloudflare.com/) (the free plan is enough) and `cloudflared`
 - Your backend as a Docker image (see [the app contract](#the-app-contract))
-- Optional: `gh` (CI gate, incident issues), `node` (resource governor)
+- Optional: `gh` (CI gate, incident issues), `node` (resource governor; 22.18
+  or later for the dashboard and the MCP server)
 
 ```bash
 brew install cloudflared gh node
@@ -154,6 +163,9 @@ explained in [docs/deploys.md](docs/deploys.md).
 | `hb runners` | On-demand self-hosted CI runners |
 | `hb firewall` | Optional pf anchor latching the published ports shut |
 | `hb harden` | Show (and with `--apply`, set) server-friendly macOS settings |
+| `hb dash` | The deployments dashboard, at `http://hb.localhost:8092` |
+| `hb mcp` | The MCP server for AI agents; `hb mcp config` prints how to register it |
+| `hb skill` | Install the Heisenberg skill for AI agents |
 
 `hb help <command>` explains any of them.
 
@@ -188,6 +200,32 @@ guide, and `hb config` prints what is in effect.
 Every key also has an environment variable that overrides it for one run:
 `HB_SOAK_SECONDS=10 hb deploy`. Coming from 0.1's `heisenberg.env`?
 `hb config --migrate` converts it.
+
+## Dashboard
+
+```bash
+hb dash            # or, in the background: hb agents install dash
+hb dash login      # opens http://hb.localhost:8092, signed in
+```
+
+Deployments, each commit's CI and deploy stages, production, the CI runners
+and an activity log, with buttons that run `hb` commands. Nothing to npm
+install. [docs/dashboard.md](docs/dashboard.md) has the details and the
+security model.
+
+## AI agents
+
+```bash
+hb mcp config                    # prints the registration for your client, e.g.
+claude mcp add heisenberg -- hb --config "$PWD/heisenberg.json" mcp
+hb skill install                 # the skill, into ~/.claude/skills
+```
+
+The MCP server gives an agent the dashboard's view and its actions as tools:
+deployments, CI job logs, production, incidents, app logs; deploy, rollback,
+auto-deploy, planned downtime, runners. Every change is an `hb` command with
+every gate intact, and nothing can skip the CI gate. See
+[docs/agents.md](docs/agents.md).
 
 ## Security
 

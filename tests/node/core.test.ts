@@ -227,3 +227,13 @@ test('runner names and containers follow hb runners', () => {
     ]
   );
 });
+
+test('settings shown to people or agents have credentials masked', async () => {
+  const { publicSettings } = await import('../../lib/node/hb.ts');
+  const s = settings({
+    HB_SMOKE_CMD: 'curl -H "Authorization: Bearer abcdefghijklmnop" https://u:hunter22@x.example/ API_TOKEN=xyz123',
+  });
+  const out = publicSettings(s).HB_SMOKE_CMD;
+  for (const secret of ['abcdefghijklmnop', 'hunter22', 'xyz123']) assert.ok(!out.includes(secret), out);
+  assert.equal(publicSettings(s).HB_APP_NAME, 'shop');
+});

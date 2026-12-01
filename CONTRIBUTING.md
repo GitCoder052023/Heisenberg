@@ -17,8 +17,13 @@ are very welcome.
 git clone https://github.com/GitCoder052023/Heisenberg.git
 cd Heisenberg
 tests/run.sh                 # offline suites, ~1 minute, no Docker needed
+node --test tests/node/*.test.ts tests/*.test.mjs   # the Node core, dashboard and MCP servers
 tests/e2e/run.sh             # real Docker end to end, ~5 minutes
 ```
+
+Working on the dashboard's UI or type-checking the TypeScript:
+`npm --prefix dashboard ci`, then `npm --prefix dashboard run typecheck` and
+`npm --prefix dashboard run build` (commit `dashboard/dist` with the source).
 
 The offline suites stub every external tool. The end-to-end suite builds and
 deploys `examples/hello-node` in its own compose project, ports and subnet, and
@@ -38,6 +43,10 @@ removes everything it created when it finishes.
 | `lib/commands/<name>.sh` | One file per command, with a header the dispatcher reads |
 | `lib/*.sh` | One module per concern (`state`, `lock`, `compose`, `gateway`, `probe`, `gates`, ...) |
 | `stack/`, `host/`, `edge/`, `observability/`, `ci-runner/` | Templates and assets |
+| `lib/node/` | The TypeScript core the dashboard and the MCP server share: state, deploy logs, GitHub, runners, actions |
+| `dashboard/` | `hb dash`: `server/` (Node, no framework) and `src/` (React), built into the committed `dist/` |
+| `mcp/` | `hb mcp`: the MCP server, over stdio, with no dependencies |
+| `skills/` | The agent skill `hb skill install` copies |
 | `tests/*.test.sh` | Offline suites; `tests/e2e/` the real one |
 
 ## Rules the code follows
@@ -58,7 +67,12 @@ removes everything it created when it finishes.
    through `hb_redact`.
 6. **Fail safe.** When unsure, refuse and say how to fix it. A gate that cannot
    decide (GitHub unreachable, say) never counts as a pass.
-7. **Tests with every change.** New behaviour gets a test; a bug fix gets the
+7. **TypeScript that Node runs as is.** `lib/node`, `dashboard/server` and
+   `mcp` run on Node's own type stripping (22.18+): no npm install, no build,
+   no runtime dependencies. Use erasable syntax only (no enums, parameter
+   properties or namespaces) and import with `.ts` extensions;
+   `npm --prefix dashboard run typecheck` checks it all.
+8. **Tests with every change.** New behaviour gets a test; a bug fix gets the
    test that would have caught it. No sleeps to paper over races: wait for an
    observable state instead.
 
@@ -102,7 +116,7 @@ default is what it is, validate it in `hb_validate_config`, and add a test in
 ## Pull requests
 
 - One topic per pull request; small is good.
-- `tests/run.sh` passes. If you touched deploys, the gateway or the stack, run
+- `tests/run.sh` and the node tests pass. If you touched deploys, the gateway or the stack, run
   `tests/e2e/run.sh` too and say so in the description.
 - Explain the why in the description and, where it is not obvious, in a comment.
 - Commit messages: a short imperative summary (`fix(gateway): ...`,

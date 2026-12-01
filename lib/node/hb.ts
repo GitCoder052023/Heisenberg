@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { run } from './exec.ts';
+import { redact, run } from './exec.ts';
 
 /**
  * hb's settings, as `hb config --json` resolves them: the manifest, the
@@ -118,4 +118,9 @@ export async function loadSettings(configFile = '', cwd = process.cwd()): Promis
 /** The arguments that run an hb command against the same manifest. */
 export function hbArgs(s: Settings, ...args: string[]): string[] {
   return ['--config', s.configFile, ...args];
+}
+
+/** Every setting with anything that looks like a credential masked (a smoke command's auth header, say). */
+export function publicSettings(s: Settings): Record<string, string> {
+  return Object.fromEntries(Object.entries(s.raw).map(([k, v]) => [k, redact(v)]));
 }

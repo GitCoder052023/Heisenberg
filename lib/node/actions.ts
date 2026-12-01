@@ -212,8 +212,8 @@ export class ActionStore {
 
   constructor(settings: Settings) {
     this.s = settings;
+    // Made by the first action, so reading never creates anything on disk.
     this.dir = path.join(settings.root, 'actions');
-    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
   }
 
   private metaPath = (id: string) => path.join(this.dir, `${id}.json`);
@@ -233,6 +233,7 @@ export class ActionStore {
   }
 
   list(limit = 100): ActionRecord[] {
+    if (!fs.existsSync(this.dir)) return [];
     return fs
       .readdirSync(this.dir)
       .filter((f) => f.endsWith('.json') && !f.endsWith('.spec.json'))
@@ -286,6 +287,7 @@ export class ActionStore {
       if (busy) throw new ActionError(409, `"${busy.label}" is still running; wait for it to finish first.`);
     }
 
+    fs.mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const id = `${stamp}-${type}-${crypto.randomBytes(3).toString('hex')}`;
     const record: ActionRecord = {

@@ -77,3 +77,17 @@ export const stripAnsi = (s: string): string => s.replace(/\x1b\[[0-9;]*[A-Za-z]
 
 export const SHA = /^[0-9a-f]{7,40}$/;
 export const TAG = /^[0-9a-f]{12}$/;
+
+/**
+ * Masks values that look like credentials, as hb_redact does (lib/incident.sh):
+ * bearer tokens, JWTs, common API key shapes, URL passwords, and KEY=value
+ * pairs whose key names a secret. For settings shown to people or agents.
+ */
+export function redact(text: string): string {
+  return text
+    .replace(/([Bb]earer )[A-Za-z0-9._~+/=-]{8,}/g, '$1[redacted]')
+    .replace(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}/g, '[redacted-jwt]')
+    .replace(/(sk|pk|rk)_(live|test)_[A-Za-z0-9]{6,}/g, '[redacted-key]')
+    .replace(/(:\/\/[^:/@\s]+):[^@/\s]+@/g, '$1:[redacted]@')
+    .replace(/([A-Za-z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*[=:]\s*)[^\s,"]+/gi, '$1[redacted]');
+}

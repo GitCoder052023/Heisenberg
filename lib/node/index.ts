@@ -8,9 +8,9 @@ import { ProductionReader } from './state.ts';
 
 export * from './types.ts';
 export { ACTIONS, ActionError, ActionStore } from './actions.ts';
-export { loadSettings, SettingsError, HB_HOME, HB_BIN, type Settings } from './hb.ts';
-export { readIncident } from './state.ts';
-export { run } from './exec.ts';
+export { loadSettings, publicSettings, SettingsError, HB_HOME, HB_BIN, type Settings } from './hb.ts';
+export { listIncidents, readIncident } from './state.ts';
+export { redact, run } from './exec.ts';
 
 /**
  * hb as the dashboard and the MCP server see it: one object per app, built from

@@ -191,6 +191,11 @@ export function DeploymentsPage() {
                 <span className="size-2 rounded-full bg-gray-400" />
                 Offline (planned)
               </span>
+            ) : !prod.currentTag ? (
+              <span className="inline-flex items-center gap-1.5 text-gray-500">
+                <span className="size-2 rounded-full bg-gray-300" />
+                Nothing deployed
+              </span>
             ) : (
               <span className={`inline-flex items-center gap-1.5 ${ready ? 'text-emerald-700' : 'text-red-700'}`}>
                 <span className={`size-2 rounded-full ${ready ? 'bg-emerald-500' : 'bg-red-500'}`} />

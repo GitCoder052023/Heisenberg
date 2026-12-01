@@ -19,6 +19,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
+      # hb dash and hb mcp run on Node's own TypeScript support (22.18+).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Bash syntax
         run: |
           for f in bin/hb lib/*.sh lib/commands/*.sh tests/*.sh tests/lib/*.sh tests/e2e/*.sh; do
@@ -27,10 +31,34 @@ jobs:
           /bin/sh -n stack/guard/hb-guard.sh
       - name: Test suites (stock /bin/bash 3.2)
         run: /bin/bash tests/run.sh
-      - name: Manifest reader, governor policy and edge worker
+      - name: Governor policy and edge worker
         run: |
-          node --test tests/manifest.test.mjs host/governor/policy.test.mjs
+          node --test host/governor/policy.test.mjs
           node --check edge/worker.js
+      - name: Manifest reader, Node core, dashboard server and MCP server
+        run: node --test tests/node/*.test.ts tests/*.test.mjs
+
+  dashboard:
+    name: Dashboard (typecheck, and dist matches its source)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - run: npm ci
+        working-directory: dashboard
+      - run: npm run typecheck
+        working-directory: dashboard
+      # Users run the committed build and never build it themselves, so the
+      # commit must be exactly what its source builds to.
+      - run: npm run build
+        working-directory: dashboard
+      - name: The committed dist is the build of this source
+        run: git diff --exit-code --stat -- dashboard/dist
 
   shellcheck:
     name: ShellCheck

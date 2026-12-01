@@ -1,13 +1,14 @@
 # hb-command: config
 # hb-summary: Show, check or migrate the configuration
 # hb-config:  optional
-# hb-usage:   hb config [--check | --get KEY | --migrate [FILE] [--force]]
+# hb-usage:   hb config [--check | --get KEY | --json | --migrate [FILE] [--force]]
 # hb-help:    Without options, prints every HB_* setting after the environment,
 # hb-help:    heisenberg.json and the defaults are combined.
 # hb-help:
 # hb-help:      --check     validate, list every problem, exit 1 if there are any
 # hb-help:      --get KEY   print one value (for scripts); KEY is a manifest
 # hb-help:                  path such as app.port, or a name such as HB_APP_PORT
+# hb-help:      --json      every setting as one JSON object (for tools)
 # hb-help:      --migrate   convert a heisenberg.env from Heisenberg 0.1 (default
 # hb-help:                  ./heisenberg.env) to heisenberg.json beside it, folding
 # hb-help:                  in its policy.env as envPolicy. --force replaces an
@@ -32,6 +33,9 @@ cmd_config() {
       fi
       hb_config_keys | grep -qx "${name}" || hb_fail "unknown setting: $2"
       printf '%s\n' "${!name-}"
+      ;;
+    --json)
+      hb_print_config_json
       ;;
     --migrate)
       shift

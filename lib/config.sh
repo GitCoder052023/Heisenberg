@@ -148,6 +148,31 @@ hb_config_keys() {
   grep -oE '^HB_[A-Z0-9_]+' "${HB_HOME}/lib/defaults.env" | awk '!seen[$0]++'
 }
 
+# A value as a JSON string. Settings hold no control characters but the newline
+# (envPolicy's rules), tab and carriage return, which are escaped here.
+hb_json_string() {
+  local s="$1"
+  s="${s//\\/\\\\}"
+  s="${s//\"/\\\"}"
+  s="${s//$'\n'/\\n}"
+  s="${s//$'\r'/\\r}"
+  s="${s//$'\t'/\\t}"
+  printf '"%s"' "${s}"
+}
+
+# Every setting as one JSON object, plus where it came from: what the dashboard
+# and the MCP server read, so they never parse hb's human output.
+hb_print_config_json() {
+  local key sep=""
+  printf '{"HB_HOME":%s,"HB_VERSION":%s,"HB_CONFIG_FILE":%s' \
+    "$(hb_json_string "${HB_HOME}")" "$(hb_json_string "${HB_VERSION}")" "$(hb_json_string "${HB_CONFIG_FILE}")"
+  sep=","
+  while IFS= read -r key; do
+    printf '%s"%s":%s' "${sep}" "${key}" "$(hb_json_string "${!key-}")"
+  done < <(hb_config_keys)
+  printf '}\n'
+}
+
 hb_print_config() {
   local key
   while IFS= read -r key; do
@@ -203,9 +228,10 @@ hb_validate_config() {
   _hb_port HB_GRAFANA_PORT
   _hb_port HB_PROMETHEUS_PORT
   _hb_port HB_ALERTMANAGER_PORT
+  _hb_port HB_DASH_PORT
   local dupes
   dupes="$(printf '%s\n' "${HB_GATEWAY_PORT}" "${HB_ADMIN_PORT}" "${HB_TUNNEL_METRICS_PORT}" \
-    "${HB_GRAFANA_PORT}" "${HB_PROMETHEUS_PORT}" "${HB_ALERTMANAGER_PORT}" | sort | uniq -d | tr '\n' ' ')"
+    "${HB_GRAFANA_PORT}" "${HB_PROMETHEUS_PORT}" "${HB_ALERTMANAGER_PORT}" "${HB_DASH_PORT}" | sort | uniq -d | tr '\n' ' ')"
   [[ -z "${dupes}" ]] || _hb_bad "host ports must all differ; used twice: ${dupes% }"
 
   _hb_path_list HB_HEALTH_PATH

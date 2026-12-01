@@ -218,6 +218,12 @@
           "default": 20241,
           "x-hb-env": "HB_TUNNEL_METRICS_PORT"
         },
+        "dashboard": {
+          "description": "The deployments dashboard (hb dash), opened at http://hb.localhost:<port>.",
+          "type": "integer",
+          "default": 8092,
+          "x-hb-env": "HB_DASH_PORT"
+        },
         "grafana": {
           "description": "Grafana (hb obs).",
           "type": "integer",

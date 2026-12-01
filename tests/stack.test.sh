@@ -77,7 +77,7 @@ test_redis_is_internal_only_and_passworded() {
   assert_not_contains "${redis}" "ports:"
   assert_contains "${COMPOSE}" "condition: service_healthy"
   local conf="${HOME}/.heisenberg/demo/config/redis.conf"
-  assert_eq "600" "$(stat -f %Lp "${conf}")"
+  assert_eq "600" "$(file_mode "${conf}")"
   assert_contains "$(cat "${conf}")" "requirepass abab"
   assert_contains "$(cat "${conf}")" "maxmemory-policy allkeys-lru"
   assert_contains "$(cat "${conf}")" 'rename-command CONFIG ""'
@@ -119,7 +119,7 @@ test_user_only_when_set() {
 
 test_rendered_dir_is_private() {
   _render
-  assert_eq "700" "$(stat -f %Lp "${HOME}/.heisenberg/demo/config")"
+  assert_eq "700" "$(file_mode "${HOME}/.heisenberg/demo/config")"
 }
 
 test_nothing_left_unrendered() {

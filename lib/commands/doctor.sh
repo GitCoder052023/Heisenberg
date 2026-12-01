@@ -117,7 +117,7 @@ _doc_env_file() {
   fi
   local mode owner
   mode="$(hb_file_mode "${HB_ENV_FILE}")"
-  owner="$(stat -f %Su "${HB_ENV_FILE}" 2>/dev/null || stat -c %U "${HB_ENV_FILE}" 2>/dev/null || echo '?')"
+  owner="$(hb_file_owner "${HB_ENV_FILE}")"
   if [[ "${mode}" != "600" && "${mode}" != "400" ]]; then
     _bad "${HB_ENV_FILE} is mode ${mode}; secrets must be readable by you alone" "chmod 600 ${HB_ENV_FILE}"
   elif [[ "${owner}" != "$(id -un)" ]]; then

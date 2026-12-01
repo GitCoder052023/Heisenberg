@@ -52,7 +52,7 @@ hb_runners_running_count() { hb_runners_running | grep -c . || true; }
 hb_runners_sources_mtime() {
   local newest=0 m f
   while IFS= read -r f; do
-    m="$(stat -f %m "${f}" 2>/dev/null || stat -c %Y "${f}" 2>/dev/null || echo 0)"
+    m="$(stat -c %Y "${f}" 2>/dev/null || stat -f %m "${f}" 2>/dev/null || echo 0)"
     ((m > newest)) && newest="${m}"
   done < <(find "${HB_RUNNER_SOURCES}" -type f)
   echo "${newest}"

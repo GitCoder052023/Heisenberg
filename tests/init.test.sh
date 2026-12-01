@@ -8,8 +8,8 @@ test_init_writes_config_and_secrets() {
   assert_contains "$(cat "${WORK}/heisenberg.json")" '"domain": "api.shop.test.io"'
   local env="${HOME}/.heisenberg/shop/app.env"
   assert_file "${env}"
-  assert_eq "600" "$(stat -f %Lp "${env}")"
-  assert_eq "700" "$(stat -f %Lp "${HOME}/.heisenberg/shop")"
+  assert_eq "600" "$(file_mode "${env}")"
+  assert_eq "700" "$(file_mode "${HOME}/.heisenberg/shop")"
   assert_match "$(grep '^REDIS_PASSWORD=' "${env}")" '^REDIS_PASSWORD=[0-9a-f]{64}$'
 }
 

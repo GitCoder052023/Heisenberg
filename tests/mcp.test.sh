@@ -78,7 +78,7 @@ test_mcp_fails_clearly_without_node() {
   run env HB_NODE_BIN=/nonexistent/node "${HB}" mcp
   assert_rc 1
   assert_contains "${OUT}" "node not found"
-  stub old-node 'echo 20.1.0'
+  stub_node_reporting 20.1.0 old-node
   run env HB_NODE_BIN=old-node "${HB}" mcp check
   assert_rc 1
   assert_contains "${OUT}" "too old"

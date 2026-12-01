@@ -15,7 +15,7 @@ _healthy_mac() {
   stub pmset 'case "$*" in "-g batt") echo "Now drawing from '"'"'AC Power'"'"'" ;; *) echo " autorestart          1" ;; esac'
   stub fdesetup 'echo "FileVault is Off."'
   stub cloudflared 'exit 0'
-  stub node 'exit 0'
+  stub_node_reporting 24.0.0
   write_config
   mkdir -p "${HOME}/.heisenberg/demo"
   ( umask 077; echo "X=1" >"${HOME}/.heisenberg/demo/app.env" )
@@ -126,14 +126,6 @@ test_autorestart_off_warns_with_fix() {
   assert_contains "${OUT}" "sudo pmset -a autorestart 1"
 }
 
-test_not_macos_fails() {
-  _healthy_mac
-  stub uname 'case "$1" in -s) echo Linux ;; *) echo x86_64 ;; esac'
-  run "${HB}" doctor
-  assert_rc 1
-  assert_contains "${OUT}" "macOS only"
-}
-
 test_missing_tunnel_warns() {
   _healthy_mac
   rm "${HOME}/.cloudflared/hb-demo.yml"
@@ -154,8 +146,8 @@ test_ci_gate_requires_signed_in_gh() {
 test_doctor_changes_nothing() {
   _healthy_mac
   local before after
-  before="$(find "${HOME}" -type f | sort | xargs ls -l | md5)"
+  before="$(find "${HOME}" -type f | sort | xargs ls -l | checksum)"
   run "${HB}" doctor
-  after="$(find "${HOME}" -type f | sort | xargs ls -l | md5)"
+  after="$(find "${HOME}" -type f | sort | xargs ls -l | checksum)"
   assert_eq "${before}" "${after}" "doctor must be read-only"
 }

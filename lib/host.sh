@@ -12,7 +12,7 @@ HB_LAUNCH_DAEMONS="${HB_LAUNCH_DAEMONS:-/Library/LaunchDaemons}"
 HB_DOCKER_SOCKET="${HB_DOCKER_SOCKET:-${HOME}/.docker/run/docker.sock}"
 
 hb_agent_label() { echo "${HB_AGENT_PREFIX}.$1"; }
-hb_agent_plist() { echo "${HB_LAUNCH_AGENTS}/$(hb_agent_label "$1").plist"; }
+hb_agent_plist() { echo "${HB_AGENTS_DIR}/$(hb_agent_label "$1").plist"; }
 
 hb_agent_loaded() { "${HB_LAUNCHCTL_BIN}" print "gui/$(id -u)/$(hb_agent_label "$1")" >/dev/null 2>&1; }
 

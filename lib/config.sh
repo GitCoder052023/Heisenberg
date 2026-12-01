@@ -1,23 +1,41 @@
 # Finding, loading and validating heisenberg.json, the manifest.
 # shellcheck shell=bash
 #
-# The manifest is JSON, read by lib/manifest.js through macOS's built-in
-# JavaScript (osascript), against schema/heisenberg.schema.json. The schema maps
-# every manifest key to the HB_* variable the modules use, so everything past
-# loading works on plain shell variables.
+# The manifest is JSON, read by lib/manifest.js against
+# schema/heisenberg.schema.json. The schema maps every manifest key to the HB_*
+# variable the modules use, so everything past loading works on plain shell
+# variables.
+#
+# On macOS the reader runs on the system's built-in JavaScript (osascript), so
+# nothing has to be installed; on Linux it runs on Node.
 
 HB_MANIFEST_NAME="heisenberg.json"
 HB_SCHEMA_FILE="${HB_HOME}/schema/heisenberg.schema.json"
 HB_OSASCRIPT_BIN="${HB_OSASCRIPT_BIN:-/usr/bin/osascript}"
 
+# osascript or node; HB_JS_ENGINE picks one (the tests run both).
+hb_js_engine() {
+  if [[ -n "${HB_JS_ENGINE:-}" ]]; then echo "${HB_JS_ENGINE}"
+  elif hb_is_macos && [[ -x "${HB_OSASCRIPT_BIN}" ]]; then echo osascript
+  else echo node
+  fi
+}
+
 # Runs lib/manifest.js; its first output line is "#ok" or "#error". Prints the
 # rest, and returns 1 on "#error" (the problems are then the printed lines).
 hb_manifest() {
-  local cmd="$1" out status
+  local cmd="$1" out status engine node
   shift
-  [[ -x "${HB_OSASCRIPT_BIN}" ]] || hb_fail "${HB_OSASCRIPT_BIN} not found: hb reads heisenberg.json with macOS's built-in JavaScript"
-  out="$("${HB_OSASCRIPT_BIN}" -l JavaScript "${HB_HOME}/lib/manifest.js" \
-    "${cmd}" "$(cat "${HB_SCHEMA_FILE}")" "$@")" || hb_fail "could not run lib/manifest.js (osascript failed)"
+  engine="$(hb_js_engine)"
+  if [[ "${engine}" == "osascript" ]]; then
+    out="$("${HB_OSASCRIPT_BIN}" -l JavaScript "${HB_HOME}/lib/manifest.js" \
+      "${cmd}" "$(cat "${HB_SCHEMA_FILE}")" "$@")" || hb_fail "could not run lib/manifest.js (osascript failed)"
+  else
+    node="${HB_NODE_BIN:-node}"
+    hb_have "${node}" || hb_fail "node not found: on $(hb_os_name) hb reads heisenberg.json with Node (install Node 22.18 or later: https://nodejs.org/en/download)"
+    out="$("${node}" "${HB_HOME}/lib/manifest.js" "${cmd}" "$(cat "${HB_SCHEMA_FILE}")" "$@")" \
+      || hb_fail "could not run lib/manifest.js (node failed)"
+  fi
   status="${out%%$'\n'*}"
   [[ "${out}" == *$'\n'* ]] && out="${out#*$'\n'}" || out=""
   printf '%s' "${out}"

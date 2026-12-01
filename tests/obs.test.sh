@@ -37,7 +37,7 @@ test_obs_init_creates_a_private_env_file_once() {
   run "${HB}" obs init
   assert_rc 0
   local f="${HOME}/.heisenberg/demo/observability.env"
-  assert_eq "600" "$(stat -f %Lp "${f}")"
+  assert_eq "600" "$(file_mode "${f}")"
   assert_match "$(cat "${f}")" 'GRAFANA_ADMIN_PASSWORD=[0-9a-f]{48}'
   assert_contains "$(cat "${f}")" "TELEGRAM_BOT_TOKEN="
   echo "TELEGRAM_CHAT_ID=42" >>"${f}"
@@ -89,10 +89,10 @@ test_obs_secrets_stay_out_of_the_config_tree() {
   assert_eq "" "${leaks}" "a secret leaked into the rendered config"
   assert_contains "$(cat "${OBS}/config/alertmanager/alertmanager.yml")" "chat_id: ${_OBS_CHAT}"
   assert_contains "$(cat "${OBS}/config/alertmanager/alertmanager.yml")" "bot_token_file: /run/secrets/alertmanager/telegram_bot_token"
-  assert_eq "700" "$(stat -f %Lp "${HOME}/.heisenberg/demo/config")"
-  assert_eq "700" "$(stat -f %Lp "${OBS}")"
-  assert_eq "700" "$(stat -f %Lp "${OBS}/secrets")"
-  assert_eq "700" "$(stat -f %Lp "${OBS}/config")"
+  assert_eq "700" "$(file_mode "${HOME}/.heisenberg/demo/config")"
+  assert_eq "700" "$(file_mode "${OBS}")"
+  assert_eq "700" "$(file_mode "${OBS}/secrets")"
+  assert_eq "700" "$(file_mode "${OBS}/config")"
 }
 
 test_obs_each_service_mounts_only_its_own_secrets() {
@@ -436,16 +436,13 @@ test_obs_alerts_name_only_dashboards_that_exist() {
 # --- Dashboards ------------------------------------------------------------------------------
 
 test_obs_dashboards_are_valid_json_with_unique_uids_and_known_datasources() {
-  [[ "$(uname -s)" == "Darwin" ]] || return 0   # JSON.parse through JavaScript for Automation
   local dir="${HB_HOME}/observability/grafana/dashboards"
-  run /usr/bin/osascript -l JavaScript -e '
-    ObjC.import("Foundation");
-    function run(argv) {
+  run node -e '
+      const fs = require("fs");
       const uids = {}, allowed = ["prometheus", "loki", "alertmanager", "-- Grafana --", "grafana"], out = [];
-      for (const f of argv) {
-        const s = $.NSString.stringWithContentsOfFileEncodingError(f, $.NSUTF8StringEncoding, null).js;
+      for (const f of process.argv.slice(1)) {
         let d;
-        try { d = JSON.parse(s); } catch (e) { out.push("invalid JSON: " + f); continue; }
+        try { d = JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { out.push("invalid JSON: " + f); continue; }
         if (uids[d.uid]) out.push("duplicate uid " + d.uid);
         uids[d.uid] = 1;
         if (!/^hb-/.test(d.uid)) out.push("uid without the hb- prefix: " + d.uid);
@@ -459,8 +456,7 @@ test_obs_dashboards_are_valid_json_with_unique_uids_and_known_datasources() {
         };
         walk(d);
       }
-      return out.join("\n") || "ok " + Object.keys(uids).length;
-    }' "${dir}"/*.json
+      process.stdout.write(out.join("\n") || "ok " + Object.keys(uids).length);' "${dir}"/*.json
   assert_rc 0
   assert_eq "ok $(ls "${dir}"/*.json | wc -l | tr -d ' ')" "${OUT}"
 }

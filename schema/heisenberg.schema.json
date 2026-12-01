@@ -661,18 +661,18 @@
         }
       }
     },
-    "launchd": {
+    "agents": {
       "type": "object",
-      "description": "The launchd agents (hb agents).",
+      "description": "The background agents (hb agents): launchd user agents on macOS, systemd user units on Linux.",
       "additionalProperties": false,
       "properties": {
-        "agentsDir": {
-          "description": "Default: ~/Library/LaunchAgents.",
+        "dir": {
+          "description": "Where the agents are installed. Default: ~/Library/LaunchAgents on macOS, ~/.config/systemd/user on Linux.",
           "type": "string",
-          "x-hb-env": "HB_LAUNCH_AGENTS"
+          "x-hb-env": "HB_AGENTS_DIR"
         },
         "labelPrefix": {
-          "description": "The agents' label prefix. Default: io.heisenberg.<name>.",
+          "description": "The agents' label prefix (systemd units are named <prefix>.<agent>). Default: io.heisenberg.<name>.",
           "type": "string",
           "x-hb-env": "HB_AGENT_PREFIX"
         }

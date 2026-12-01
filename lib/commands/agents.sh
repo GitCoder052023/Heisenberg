@@ -36,7 +36,7 @@ _agent_install() {
   local name="$1" plist label path
   plist="$(hb_agent_plist "${name}")"; label="$(hb_agent_label "${name}")"
   path="$(hb_agent_path)"
-  mkdir -p "${HB_LAUNCH_AGENTS}" "${HB_LOG_DIR}"
+  mkdir -p "${HB_AGENTS_DIR}" "${HB_LOG_DIR}"
   case "${name}" in
     tunnel)
       [[ -f "${HB_TUNNEL_CONFIG}" ]] || hb_fail "no tunnel config yet; run hb tunnel setup first"

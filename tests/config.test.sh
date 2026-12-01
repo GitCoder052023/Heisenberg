@@ -254,7 +254,7 @@ test_env_policy_problems_are_reported() {
 # --- The schema and the defaults --------------------------------------------------
 
 _schema_keys() {   # "HB_NAME path" lines
-  /usr/bin/osascript -l JavaScript "${HB_HOME}/lib/manifest.js" keys "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" | tail -n +2
+  manifest_js keys "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" | tail -n +2
 }
 
 test_every_setting_has_exactly_one_manifest_key() {
@@ -268,7 +268,7 @@ test_every_setting_has_exactly_one_manifest_key() {
 test_schema_defaults_match_defaults_env() {
   write_manifest '{"name": "demo", "domain": "api.example.com"}'
   local expected actual line
-  expected="$(/usr/bin/osascript -l JavaScript "${HB_HOME}/lib/manifest.js" defaults "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" | tail -n +2 | sort)"
+  expected="$(manifest_js defaults "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" | tail -n +2 | sort)"
   run "${HB}" config
   actual="$(grep '^HB_' <<<"${OUT}" | sort)"
   while IFS= read -r line; do
@@ -277,14 +277,14 @@ test_schema_defaults_match_defaults_env() {
 }
 
 test_schema_is_valid_json_with_descriptions() {
-  run /usr/bin/osascript -l JavaScript -e "function run(a) {
-    const s = JSON.parse(a[0]); const missing = [];
+  run node -e "
+    const s = JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')); const missing = [];
     (function walk(n, p) {
       if (!n.description && p) missing.push(p);
       if (n.properties) for (const k in n.properties) walk(n.properties[k], p ? p + '.' + k : k);
     })(s, '');
-    return missing.join(' ');
-  }" "$(cat "${HB_HOME}/schema/heisenberg.schema.json")"
+    process.stdout.write(missing.join(' '));
+  " "${HB_HOME}/schema/heisenberg.schema.json"
   assert_rc 0
   assert_eq "" "${OUT}" "schema entries without a description"
 }

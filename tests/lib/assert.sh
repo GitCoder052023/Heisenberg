@@ -64,8 +64,7 @@ write_config() {
     env -i HOME="${HOME}" PATH="${PATH}" /bin/bash -c \
       'source "$1" && for v in $(compgen -v HB_); do printf "%s\0%s\0" "$v" "${!v}"; done' _ "${WORK}/.settings.sh"
   )
-  out="$(/usr/bin/osascript -l JavaScript "${HB_HOME}/lib/manifest.js" from-env \
-    "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" "" ${pairs[@]+"${pairs[@]}"})"
+  out="$(manifest_js from-env "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" "" ${pairs[@]+"${pairs[@]}"})"
   [[ "${out}" == "#ok"* ]] || { echo "write_config: ${out}" >&2; return 1; }
   tail -n +3 <<<"${out}" >"${WORK}/heisenberg.json"
   rm -f "${WORK}/.settings.sh"
@@ -73,3 +72,33 @@ write_config() {
 
 # A heisenberg.json in $WORK, exactly as given.
 write_manifest() { printf '%s\n' "$1" >"${WORK}/heisenberg.json"; }
+
+# lib/manifest.js the way hb runs it on this platform: osascript on macOS
+# (unless HB_JS_ENGINE=node), node elsewhere.
+manifest_js() {
+  if [[ "${HB_JS_ENGINE:-}" != "node" && "$(uname -s)" == "Darwin" ]]; then
+    /usr/bin/osascript -l JavaScript "${HB_HOME}/lib/manifest.js" "$@"
+  else
+    node "${HB_HOME}/lib/manifest.js" "$@"
+  fi
+}
+
+# Permission bits of a file, on either userland.
+file_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+
+# A checksum of stdin, on either userland.
+checksum() { cksum | cut -d' ' -f1-2; }
+
+sha256_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+
+# Skips the current test (exit 77) unless it runs on that platform.
+skip_unless_macos() { [[ "$(uname -s)" == "Darwin" ]] || { echo "macOS only"; exit 77; }; }
+skip_unless_linux() { [[ "$(uname -s)" == "Linux" ]] || { echo "Linux only"; exit 77; }; }
+
+# A `node` (or another name) that claims a version but otherwise runs the real
+# node: on Linux hb reads the manifest with node, so a stub that only answered
+# the version question would break every command before the one under test.
+stub_node_reporting() {   # version [name]
+  local real; real="$(command -v node)"
+  stub "${2:-node}" "case \"\$*\" in *process.versions.node*) echo $1 ;; *) exec '${real}' \"\$@\" ;; esac"
+}

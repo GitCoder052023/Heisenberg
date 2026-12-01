@@ -6,7 +6,9 @@
 #   tests/run.sh config doctor   only these suites
 #   HB_TEST_FILTER=redis tests/run.sh   only tests whose name contains "redis"
 #
-# Deliberately plain bash 3.2: the suites must run on a stock Mac.
+# Deliberately plain bash 3.2: the suites must run on a stock Mac, and on Linux.
+# A test that only makes sense on one platform calls skip_unless_macos (or
+# _linux), which exits 77: reported as skipped, not passed.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -25,7 +27,7 @@ else
   for s in "${ROOT}"/tests/*.test.sh; do suites+=("${s}"); done
 fi
 
-pass=0; failed=0; failures=()
+pass=0; failed=0; skipped=0; failures=()
 for suite in "${suites[@]}"; do
   [[ -f "${suite}" ]] || { echo "no such suite: ${suite}" >&2; exit 2; }
   name="$(basename "${suite}" .test.sh)"
@@ -55,6 +57,8 @@ for suite in "${suites[@]}"; do
     set -e
     if ((rc == 0)); then
       pass=$((pass + 1)); echo "  ok    ${t}"
+    elif ((rc == 77)); then
+      skipped=$((skipped + 1)); echo "  skip  ${t} ($(tail -1 "${tmp}/log"))"
     else
       failed=$((failed + 1)); failures+=("${name}: ${t}")
       echo "  FAIL  ${t}"; sed 's/^/        /' "${tmp}/log"
@@ -64,5 +68,5 @@ for suite in "${suites[@]}"; do
 done
 
 echo
-echo "${pass} passed, ${failed} failed"
+echo "${pass} passed, ${failed} failed, ${skipped} skipped on $(uname -s)"
 if ((failed > 0)); then printf '  - %s\n' "${failures[@]}"; exit 1; fi

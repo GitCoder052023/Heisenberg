@@ -3,10 +3,27 @@
 # SC2034 is off for this file: it sets HB_VERSION and the colour codes, which other modules print with.
 #
 # Compatibility contract: everything here runs on the bash that ships with
-# macOS (3.2) and BSD userland. That means no associative arrays, no mapfile,
-# no ${var,,}, and empty arrays expanded as ${a[@]+"${a[@]}"} under `set -u`.
+# macOS (3.2) and BSD userland, and on Linux with bash and GNU userland. That
+# means no associative arrays, no mapfile, no ${var,,}, empty arrays expanded as
+# ${a[@]+"${a[@]}"} under `set -u`, and no flag only one userland has: what
+# differs between them goes through a helper below.
 
 HB_VERSION="$(cat "${HB_HOME}/VERSION" 2>/dev/null || echo 0.0.0)"
+
+# --- Platform -------------------------------------------------------------------
+# darwin or linux. HB_OS overrides the detection so the tests can exercise each
+# platform's code on the other (with stubs for its tools).
+if [[ -z "${HB_OS:-}" ]]; then
+  case "$(uname -s)" in
+    Darwin) HB_OS="darwin" ;;
+    Linux)  HB_OS="linux" ;;
+    *)      HB_OS="unsupported" ;;
+  esac
+fi
+
+hb_is_macos() { [[ "${HB_OS}" == "darwin" ]]; }
+hb_is_linux() { [[ "${HB_OS}" == "linux" ]]; }
+hb_os_name()  { if hb_is_macos; then echo "macOS"; else echo "Linux"; fi; }
 
 # --- Output -------------------------------------------------------------------
 # Colour only on a terminal, and never when NO_COLOR is set (no-color.org).
@@ -56,15 +73,56 @@ hb_is_on() {
 }
 
 # Seconds since a file was last modified (BSD stat first, GNU as a fallback).
+# stat: GNU's -c first. BSD stat rejects -c, while GNU stat ACCEPTS -f (it means
+# "file system") and prints something else entirely, so the other order is wrong.
 hb_file_age() {
   local m
-  m="$(stat -f %m "$1" 2>/dev/null || stat -c %Y "$1" 2>/dev/null || echo 0)"
+  m="$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0)"
   echo $(( $(date +%s) - m ))
 }
 
 # Octal permission bits of a file, e.g. 600.
 hb_file_mode() {
-  stat -f %Lp "$1" 2>/dev/null || stat -c %a "$1" 2>/dev/null || echo ""
+  stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1" 2>/dev/null || echo ""
+}
+
+hb_file_owner() {
+  stat -c %U "$1" 2>/dev/null || stat -f %Su "$1" 2>/dev/null || echo "?"
+}
+
+# SHA-256 of a file: sha256sum on Linux, shasum on macOS.
+hb_sha256() {
+  if hb_have sha256sum; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+hb_cpu_count() {
+  if hb_have nproc; then nproc; else sysctl -n hw.ncpu 2>/dev/null || echo 1; fi
+}
+
+# Free space, in KiB, on the disk holding a path (POSIX df on both userlands).
+hb_free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+
+# Opens a URL in the desktop's browser. Fails when there is none (a server).
+hb_open_url() {
+  if hb_is_macos; then open "$1"
+  elif hb_have xdg-open && [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then xdg-open "$1" >/dev/null 2>&1
+  else return 1
+  fi
+}
+
+# The name of the process listening on a TCP port of this machine, or nothing.
+hb_port_owner() {
+  local port="$1"
+  if hb_have lsof; then
+    lsof +c 0 -nP -iTCP:"${port}" -sTCP:LISTEN 2>/dev/null | awk 'NR == 2 { print $1 }' || true
+  elif hb_have ss; then
+    local line name
+    line="$(ss -Hltnp "sport = :${port}" 2>/dev/null | head -1)"
+    [[ -n "${line}" ]] || return 0
+    # ss names the process only when it is ours; something listening is still worth saying.
+    name="$(sed -n 's/.*users:(("\([^"]*\)".*/\1/p' <<<"${line}")"
+    echo "${name:-another process}"
+  fi
 }
 
 hb_now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }

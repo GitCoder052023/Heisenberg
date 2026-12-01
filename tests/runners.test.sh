@@ -428,8 +428,8 @@ _fake_runner_tarball() {   # -> path of a tarball shaped like GitHub's release
 
 test_macos_install_verifies_the_checksum_then_registers_stopped() {
   _need_jq || return 0
-  [[ "$(uname -s)" == "Darwin" ]] || return 0
-  local tgz sha; tgz="$(_fake_runner_tarball)"; sha="$(shasum -a 256 "${tgz}" | cut -d' ' -f1)"
+  skip_unless_macos
+  local tgz sha; tgz="$(_fake_runner_tarball)"; sha="$(sha256_of "${tgz}")"
   _rn "HB_RUNNERS_MACOS=on" "HB_RUNNERS_SHA256_MACOS=${sha}"
   stub curl "prev=''; for a in \"\$@\"; do [[ \"\${prev}\" == -o ]] && cp '${tgz}' \"\${a}\"; prev=\"\${a}\"; done"
   run "${HB}" runners macos install
@@ -445,7 +445,7 @@ test_macos_install_verifies_the_checksum_then_registers_stopped() {
 
 test_macos_install_refuses_a_tarball_with_the_wrong_checksum() {
   _need_jq || return 0
-  [[ "$(uname -s)" == "Darwin" ]] || return 0
+  skip_unless_macos
   local tgz; tgz="$(_fake_runner_tarball)"
   _rn "HB_RUNNERS_MACOS=on" "HB_RUNNERS_SHA256_MACOS=$(printf '0%.0s' $(seq 64))"
   stub curl "prev=''; for a in \"\$@\"; do [[ \"\${prev}\" == -o ]] && cp '${tgz}' \"\${a}\"; prev=\"\${a}\"; done"

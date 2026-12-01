@@ -1,9 +1,12 @@
 # The host layer, against stubs and temp files: nothing on this Mac changes.
 
+# These are the launchd agents and pf: macOS's, exercised on either platform
+# with stubs. The systemd and nftables ones are in linux.test.sh.
 _host() {
+  export HB_OS=darwin
   write_config "$@"
   stub_recording launchctl 'case "$1" in print) exit 1 ;; *) exit 0 ;; esac'
-  export HB_LAUNCH_AGENTS="${WORK}/LaunchAgents"
+  export HB_AGENTS_DIR="${WORK}/LaunchAgents"
   mkdir -p "${HOME}/.cloudflared"
 }
 
@@ -15,7 +18,7 @@ test_agents_install_all_three_valid_plists() {
   local a
   for a in tunnel watch governor; do
     assert_file "${WORK}/LaunchAgents/io.heisenberg.demo.${a}.plist"
-    plutil -lint "${WORK}/LaunchAgents/io.heisenberg.demo.${a}.plist" >/dev/null || _hb_t_fail "${a} plist is invalid"
+    if command -v plutil >/dev/null; then plutil -lint "${WORK}/LaunchAgents/io.heisenberg.demo.${a}.plist" >/dev/null || _hb_t_fail "${a} plist is invalid"; fi
   done
   assert_contains "$(calls launchctl)" "bootstrap gui/$(id -u) ${WORK}/LaunchAgents/io.heisenberg.demo.tunnel.plist"
 }
@@ -32,7 +35,7 @@ test_watch_agent_runs_hb_with_this_config_on_the_interval() {
 
 test_governor_agent_gets_the_sizing() {
   _host "HB_APP_CPUS=3.5" "HB_APP_MEMORY=3g"
-  stub node 'exit 0'
+  stub_node_reporting 24.0.0
   run "${HB}" agents install governor
   assert_rc 0
   local p; p="$(cat "${WORK}/LaunchAgents/io.heisenberg.demo.governor.plist")"
@@ -91,7 +94,7 @@ test_tunnel_setup_creates_config_and_routes_dns() {
   assert_contains "${conf}" 'edge-ip-version: "4"'
   assert_not_contains "${conf}" "httpHostHeader:"
   assert_contains "$(calls cloudflared)" "tunnel route dns --overwrite-dns demo-mac api.example.com"
-  assert_eq "600" "$(stat -f %Lp "${HOME}/.cloudflared/${id}.json")" "tunnel credentials must be private"
+  assert_eq "600" "$(file_mode "${HOME}/.cloudflared/${id}.json")" "tunnel credentials must be private"
 }
 
 test_firewall_apply_is_idempotent_and_revertible() {
@@ -182,7 +185,7 @@ test_edge_init_makes_a_private_token_once() {
   run "${HB}" edge init
   assert_rc 0
   local f="${HOME}/.heisenberg/demo/edge.env"
-  assert_eq "600" "$(stat -f %Lp "${f}")"
+  assert_eq "600" "$(file_mode "${f}")"
   assert_match "$(cat "${f}")" '^HB_EDGE_TOKEN=[0-9a-f]{64}$'
   local first; first="$(cat "${f}")"
   run "${HB}" edge init

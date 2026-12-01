@@ -156,7 +156,7 @@ eventually "the stand-in app is ready behind the real gateway" 60 \
 
 say "1. Rendering and validation"
 check "hb obs init creates the secrets file" "${HB}" obs init
-check "the secrets file is mode 600" test "$(stat -f %Lp "${T}/root/observability.env")" = 600
+check "the secrets file is mode 600" test "$(stat -c %a "${T}/root/observability.env" 2>/dev/null || stat -f %Lp "${T}/root/observability.env")" = 600
 check "hb obs render --check validates every config with the pinned binaries" bash -c "'${HB}' obs render --check >'${T}/check.log' 2>&1"
 for stage in "promtool check config" "promtool test rules" "amtool check-config" "loki -verify-config" "alloy validate" "alloy run" "config.check" "docker compose config"; do
   check "  stage: ${stage}" grep -q "ok .*${stage}" "${T}/check.log"

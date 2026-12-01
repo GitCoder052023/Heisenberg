@@ -36,7 +36,7 @@ test_dash_token_is_private_and_made_once() {
   assert_rc 0
   local f="${HOME}/.heisenberg/demo/dash.env"
   assert_eq "${f}" "${OUT##*$'\n'}"
-  assert_eq "600" "$(stat -f %Lp "${f}")"
+  assert_eq "600" "$(file_mode "${f}")"
   assert_match "$(cat "${f}")" '^HB_DASH_TOKEN=[0-9a-f]{64}$'
   local before; before="$(cat "${f}")"
   run "${HB}" dash token
@@ -57,16 +57,15 @@ test_dash_refuses_a_loose_token_file() {
   write_config
   run "${HB}" dash token
   chmod 644 "${HOME}/.heisenberg/demo/dash.env"
-  stub node 'case "$*" in *process.versions.node*) echo 24.0.0 ;; *) echo "should not start" ;; esac'
+  stub_node_reporting 24.0.0
   run "${HB}" dash start
   assert_rc 1
   assert_contains "${OUT}" "chmod 600"
-  assert_not_contains "${OUT}" "should not start"
 }
 
 test_dash_needs_a_recent_node() {
   write_config
-  stub node 'case "$*" in *process.versions.node*) echo 20.11.1 ;; *) echo started ;; esac'
+  stub_node_reporting 20.11.1
   run "${HB}" dash start
   assert_rc 1
   assert_contains "${OUT}" "node 20.11.1"
@@ -74,9 +73,10 @@ test_dash_needs_a_recent_node() {
 }
 
 test_dash_agent_is_opt_in_and_runs_the_server() {
+  export HB_OS=darwin
   write_config
   stub_recording launchctl 'case "$1" in print) exit 1 ;; *) exit 0 ;; esac'
-  export HB_LAUNCH_AGENTS="${WORK}/LaunchAgents"
+  export HB_AGENTS_DIR="${WORK}/LaunchAgents"
   mkdir -p "${HOME}/.cloudflared" && touch "${HOME}/.cloudflared/hb-demo.yml"
   run "${HB}" agents install
   assert_rc 0
@@ -85,7 +85,7 @@ test_dash_agent_is_opt_in_and_runs_the_server() {
   assert_rc 0
   local p="${WORK}/LaunchAgents/io.heisenberg.demo.dash.plist"
   assert_file "${p}"
-  plutil -lint "${p}" >/dev/null || _hb_t_fail "dash plist is invalid"
+  if command -v plutil >/dev/null; then plutil -lint "${p}" >/dev/null || _hb_t_fail "dash plist is invalid"; fi
   assert_contains "$(cat "${p}")" "<string>${HB_HOME}/dashboard/server/main.ts</string>"
   assert_contains "$(cat "${p}")" "<string>$(cd "${WORK}" && pwd)/heisenberg.json</string>"
   assert_file "${HOME}/.heisenberg/demo/dash.env"

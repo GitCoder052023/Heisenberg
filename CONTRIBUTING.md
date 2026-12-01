@@ -116,7 +116,9 @@ default is what it is, validate it in `hb_validate_config`, and add a test in
 ## Pull requests
 
 - One topic per pull request; small is good.
-- `tests/run.sh` and the node tests pass. If you touched deploys, the gateway or the stack, run
+- `tests/run.sh` and the node tests pass. CI runs on Linux and cannot run the
+  bash suites, which need macOS, so run them on your Mac and say so in the
+  description. If you touched deploys, the gateway or the stack, run
   `tests/e2e/run.sh` too and say so in the description.
 - Explain the why in the description and, where it is not obvious, in a comment.
 - Commit messages: a short imperative summary (`fix(gateway): ...`,

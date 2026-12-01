@@ -12,31 +12,28 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Linux only. The offline bash suites need macOS (bash 3.2, BSD userland,
+# plutil, osascript) and are run locally before pushing: tests/run.sh. GitHub's
+# macOS runners are often short of capacity, and a job that waits 15 minutes
+# for one and is then cancelled checks nothing.
+
 jobs:
-  test:
-    name: Offline suites (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 20
+  node:
+    name: Node (manifest reader, core, dashboard server, governor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       # hb dash and hb mcp run on Node's own TypeScript support (22.18+).
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Bash syntax
-        run: |
-          for f in bin/hb lib/*.sh lib/commands/*.sh tests/*.sh tests/lib/*.sh tests/e2e/*.sh; do
-            /bin/bash -n "$f"
-          done
-          /bin/sh -n stack/guard/hb-guard.sh
-      - name: Test suites (stock /bin/bash 3.2)
-        run: /bin/bash tests/run.sh
-      - name: Governor policy and edge worker
-        run: |
-          node --test host/governor/policy.test.mjs
-          node --check edge/worker.js
-      - name: Manifest reader, Node core, dashboard server and MCP server
-        run: node --test tests/node/*.test.ts tests/*.test.mjs
+      - name: Tests
+        # tests/mcp-server.test.mjs drives the real hb CLI, which needs macOS;
+        # it runs locally with the rest of the suites.
+        run: node --test tests/manifest.test.mjs tests/node/*.test.ts host/governor/policy.test.mjs
+      - name: Edge worker parses
+        run: node --check edge/worker.js
 
   dashboard:
     name: Dashboard (typecheck, and dist matches its source)
@@ -62,11 +59,16 @@ jobs:
 
   shellcheck:
     name: ShellCheck
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-      - run: brew install shellcheck
+      - name: Bash syntax
+        run: |
+          for f in bin/hb lib/*.sh lib/commands/*.sh tests/*.sh tests/lib/*.sh tests/e2e/*.sh; do
+            bash -n "$f"
+          done
+          sh -n stack/guard/hb-guard.sh
       - name: The CLI and its modules (warnings and errors)
         run: shellcheck -x -S warning -s bash bin/hb lib/*.sh lib/commands/*.sh
       - name: Test scripts (errors)

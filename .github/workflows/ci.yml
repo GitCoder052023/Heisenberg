@@ -27,9 +27,9 @@ jobs:
           /bin/sh -n stack/guard/hb-guard.sh
       - name: Test suites (stock /bin/bash 3.2)
         run: /bin/bash tests/run.sh
-      - name: Governor policy and edge worker
+      - name: Manifest reader, governor policy and edge worker
         run: |
-          node --test host/governor/policy.test.mjs
+          node --test tests/manifest.test.mjs host/governor/policy.test.mjs
           node --check edge/worker.js
 
   shellcheck:

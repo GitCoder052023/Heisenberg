@@ -1,5 +1,6 @@
 # The release gates that run after cutover: smoke test, log scan, soak.
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034
+# SC2034 is off for this file: the gates return their reason in SMOKE_OUTPUT, SCAN_PROBLEM and SOAK_PROBLEM.
 
 hb_use state compose probe
 

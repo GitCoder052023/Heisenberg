@@ -1,5 +1,6 @@
 # The command dispatcher.
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034
+# SC2034 is off for this file: --no-color clears the colour codes, and --config sets HB_CONFIG, for the other modules.
 #
 # Each command is one file, lib/commands/<name>.sh, that defines cmd_<name>
 # (dashes become underscores) and starts with a header the dispatcher reads:

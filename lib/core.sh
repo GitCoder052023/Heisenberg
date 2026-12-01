@@ -1,5 +1,6 @@
 # Shared helpers. Sourced by bin/hb and every command; never executed.
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034
+# SC2034 is off for this file: it sets HB_VERSION and the colour codes, which other modules print with.
 #
 # Compatibility contract: everything here runs on the bash that ships with
 # macOS (3.2) and BSD userland. That means no associative arrays, no mapfile,

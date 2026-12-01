@@ -1,5 +1,6 @@
 # Asking a colour whether it is ready, from inside the compose network.
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034
+# SC2034 is off for this file: the probes return the last readiness answer in HEALTH_BODY.
 
 hb_use state
 

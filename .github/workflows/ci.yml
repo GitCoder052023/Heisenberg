@@ -18,7 +18,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Bash syntax
         run: |
           for f in bin/hb lib/*.sh lib/commands/*.sh tests/*.sh tests/lib/*.sh tests/e2e/*.sh; do
@@ -37,10 +37,9 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: brew install shellcheck
-      - name: Errors (blocking)
-        run: shellcheck -x -S error -s bash bin/hb lib/*.sh lib/commands/*.sh tests/run.sh tests/e2e/run.sh
-      - name: Warnings (report only)
-        continue-on-error: true
+      - name: The CLI and its modules (warnings and errors)
         run: shellcheck -x -S warning -s bash bin/hb lib/*.sh lib/commands/*.sh
+      - name: Test scripts (errors)
+        run: shellcheck -x -S error -s bash tests/run.sh tests/e2e/run.sh

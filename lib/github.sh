@@ -1,5 +1,6 @@
 # GitHub: the CI gate. Read-only calls through the gh CLI.
-# shellcheck shell=bash
+# shellcheck shell=bash disable=SC2034
+# SC2034 is off for this file: hb_ci_check_state returns its answer in CI_STATE and CI_URL, read by its callers.
 
 # Exit status of `hb deploy` when the commit's CI has not finished: not a
 # failure, just "not deployable yet". The watcher treats it as "try again".

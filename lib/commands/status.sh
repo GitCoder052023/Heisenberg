@@ -34,12 +34,11 @@ cmd_status() {
 
   if hb_autodeploy_paused; then _row "auto-deploy" "PAUSED ($(cat "${HB_STATE}/autodeploy-paused"))"; else _row "auto-deploy" "on"; fi
   if hb_deploy_in_progress; then _row "deploying" "yes (pid $(cat "${HB_LOCK}/pid" 2>/dev/null))"; fi
-  if [[ -d "${HB_STATE}/failed-releases" ]] && ls "${HB_STATE}/failed-releases" | grep -q .; then
-    local f
-    for f in "${HB_STATE}/failed-releases"/*; do
-      _row "failed" "$(basename "${f}") at $(cat "${f}")"
-    done
-  fi
+  local f
+  for f in "${HB_STATE}/failed-releases"/*; do
+    [[ -f "${f}" ]] || continue
+    _row "failed" "$(basename "${f}") at $(cat "${f}")"
+  done
   if [[ -d "${HB_STATE}/incidents/pending" ]] && ls "${HB_STATE}/incidents/pending"/*.md >/dev/null 2>&1; then
     _row "incidents" "$(ls "${HB_STATE}/incidents/pending"/*.md | wc -l | tr -d ' ') waiting to be filed on GitHub"
   fi

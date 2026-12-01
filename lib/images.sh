@@ -10,7 +10,6 @@ HB_LABEL_COMMIT="${HB_LABEL_PREFIX}.commit"
 
 HB_LABEL_BUILT_BY="${HB_LABEL_PREFIX}.built-by"
 
-HB_LABEL_CI_RUN="${HB_LABEL_PREFIX}.ci-run"
 
 hb_image_exists() { "${HB_DOCKER_BIN}" image inspect "${HB_IMAGE_NAME}:$1" >/dev/null 2>&1; }
 

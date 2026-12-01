@@ -1,39 +1,131 @@
-# Finding, loading and validating heisenberg.env.
+# Finding, loading and validating heisenberg.json, the manifest.
 # shellcheck shell=bash
+#
+# The manifest is JSON, read by lib/manifest.js through macOS's built-in
+# JavaScript (osascript), against schema/heisenberg.schema.json. The schema maps
+# every manifest key to the HB_* variable the modules use, so everything past
+# loading works on plain shell variables.
 
-# The config file, in order: --config, $HB_CONFIG, ./heisenberg.env.
+HB_MANIFEST_NAME="heisenberg.json"
+HB_SCHEMA_FILE="${HB_HOME}/schema/heisenberg.schema.json"
+HB_OSASCRIPT_BIN="${HB_OSASCRIPT_BIN:-/usr/bin/osascript}"
+
+# Runs lib/manifest.js; its first output line is "#ok" or "#error". Prints the
+# rest, and returns 1 on "#error" (the problems are then the printed lines).
+hb_manifest() {
+  local cmd="$1" out status
+  shift
+  [[ -x "${HB_OSASCRIPT_BIN}" ]] || hb_fail "${HB_OSASCRIPT_BIN} not found: hb reads heisenberg.json with macOS's built-in JavaScript"
+  out="$("${HB_OSASCRIPT_BIN}" -l JavaScript "${HB_HOME}/lib/manifest.js" \
+    "${cmd}" "$(cat "${HB_SCHEMA_FILE}")" "$@")" || hb_fail "could not run lib/manifest.js (osascript failed)"
+  status="${out%%$'\n'*}"
+  [[ "${out}" == *$'\n'* ]] && out="${out#*$'\n'}" || out=""
+  printf '%s' "${out}"
+  case "${status}" in
+    "#ok") return 0 ;;
+    "#error") return 1 ;;
+    *) hb_fail "lib/manifest.js answered something unexpected: ${status}" ;;
+  esac
+}
+
+# The manifest, in order: --config, $HB_CONFIG, ./heisenberg.json.
 hb_find_config() {
   if [[ -n "${HB_CONFIG:-}" ]]; then
     printf '%s' "${HB_CONFIG}"
-  elif [[ -f "${PWD}/heisenberg.env" ]]; then
-    printf '%s' "${PWD}/heisenberg.env"
+  elif [[ -f "${PWD}/${HB_MANIFEST_NAME}" ]]; then
+    printf '%s' "${PWD}/${HB_MANIFEST_NAME}"
   else
     return 1
   fi
 }
 
-# Loads settings with the precedence: environment > config file > defaults.
+# Why no manifest was found, as one line for hb_fail.
+hb_no_config_message() {
+  if [[ -f "${PWD}/heisenberg.env" ]]; then
+    printf '%s' "Heisenberg now reads heisenberg.json, not heisenberg.env. Convert it with: hb config --migrate"
+  else
+    printf '%s' "no heisenberg.json here. Run 'hb init' to create one, or pass --config FILE."
+  fi
+}
+
+# Loads settings with the precedence: environment > manifest > defaults.
 #
-# heisenberg.env holds plain assignments, so sourcing it would let it overwrite
-# a value the operator exported for one run (HB_SOAK_SECONDS=5 hb deploy). The
-# exported HB_* variables are snapshotted first and put back afterwards.
+# Exported HB_* variables are snapshotted first and put back after the
+# manifest, so HB_SOAK_SECONDS=5 hb deploy wins over the file for one run.
 hb_load_config() {
-  local file="${1:-}" snapshot
-  snapshot="$(export -p | sed -n 's/^declare -x \(HB_[A-Z0-9_]*=\)/export \1/p')"
+  local file="${1:-}" assignments name i
+  # Names and values, not `export -p` text: a value may span lines.
+  local env_names=() env_values=()
+  for name in $(compgen -e); do
+    [[ "${name}" == HB_* ]] || continue
+    env_names+=("${name}")
+    env_values+=("${!name}")
+  done
+  # Messages name these by their variable, since that is where they were set.
+  HB_ENV_OVERRIDES=" "
+  for ((i = 0; i < ${#env_names[@]}; i++)); do HB_ENV_OVERRIDES+="${env_names[i]} "; done
   if [[ -n "${file}" ]]; then
-    [[ -f "${file}" ]] || hb_fail "config file not found: ${file}"
-    # shellcheck disable=SC1090
-    source "${file}"
+    [[ -f "${file}" ]] || hb_fail "manifest not found: ${file}"
+    case "${file}" in
+      *.env) hb_fail "${file} is in the old format: Heisenberg now reads heisenberg.json. Convert it with: hb config --migrate ${file}" ;;
+    esac
     HB_CONFIG_FILE="$(cd "$(dirname "${file}")" && pwd)/$(basename "${file}")"
+    if ! assignments="$(hb_manifest load "$(cat "${file}")")"; then
+      {
+        printf '\n%serror:%s %s is not a valid manifest\n' "${HB_RED}" "${HB_RESET}" "${HB_CONFIG_FILE}"
+        printf '%s\n' "${assignments}" | sed 's/^/    - /'
+      } >&2
+      exit 1
+    fi
+    # Every line is HB_NAME='shell-quoted value', the name taken from the schema.
+    eval "${assignments}"
   else
     HB_CONFIG_FILE=""
   fi
-  eval "${snapshot}"
+  for ((i = 0; i < ${#env_names[@]}; i++)); do
+    printf -v "${env_names[i]}" '%s' "${env_values[i]}"
+  done
   # shellcheck source=defaults.env
   source "${HB_HOME}/lib/defaults.env"
   if [[ -z "${HB_GITHUB_REPO}" ]]; then
     HB_GITHUB_REPO="$(hb_github_repo_from_url "${HB_GIT_URL}")"
   fi
+}
+
+# "HB_NAME manifest.path" lines, in schema order.
+hb_config_keymap() { hb_manifest keys; }
+
+# The manifest path of a setting, or the name itself if it has none.
+hb_config_path_of() {
+  local env path
+  while read -r env path; do
+    [[ "${env}" == "$1" ]] && { printf '%s' "${path}"; return 0; }
+  done < <(hb_config_keymap)
+  printf '%s' "$1"
+}
+
+# The setting a manifest path stands for (app.port -> HB_APP_PORT).
+hb_config_env_of() {
+  local env path
+  while read -r env path; do
+    [[ "${path}" == "$1" ]] && { printf '%s' "${env}"; return 0; }
+  done < <(hb_config_keymap)
+  return 1
+}
+
+# Rewrites the HB_* names in messages (stdin) as manifest paths, longest name
+# first so HB_APP_CPUS_MIN is not read as HB_APP_CPUS followed by _MIN. A
+# setting overridden from the environment keeps its variable name.
+hb_config_label() {
+  local map line env path
+  map="$(hb_config_keymap | awk '{ print length($1), $0 }' | sort -rn | cut -d' ' -f2-)"
+  while IFS= read -r line; do
+    while read -r env path; do
+      [[ "${HB_ENV_OVERRIDES:-}" == *" ${env} "* ]] && continue
+      [[ "${line}" == *"${env}"* ]] && line="${line//${env}/${path}}"
+    done <<<"${map}"
+    printf '%s\n' "${line}"
+  done
 }
 
 # owner/name from a GitHub clone URL (https or ssh); empty for anything else.
@@ -157,11 +249,11 @@ hb_validate_config() {
   _hb_match HB_CI_GATE '^(required|off)$' "must be 'required' or 'off'"
   _hb_match HB_INCIDENTS '^(github|off)$' "must be 'github' or 'off'"
   if [[ "${HB_CI_GATE}" == "required" ]]; then
-    [[ -n "${HB_CI_CHECK_NAME}" ]] || _hb_bad "HB_CI_GATE=required needs HB_CI_CHECK_NAME (the GitHub check that must pass)"
-    [[ -n "${HB_GITHUB_REPO}" ]] || _hb_bad "HB_CI_GATE=required needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
+    [[ -n "${HB_CI_CHECK_NAME}" ]] || _hb_bad "HB_CI_GATE needs HB_CI_CHECK_NAME (the GitHub check that must pass)"
+    [[ -n "${HB_GITHUB_REPO}" ]] || _hb_bad "HB_CI_GATE needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
   fi
   [[ "${HB_INCIDENTS}" != "github" || -n "${HB_GITHUB_REPO}" ]] || \
-    _hb_bad "HB_INCIDENTS=github needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
+    _hb_bad "HB_INCIDENTS needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
   [[ -z "${HB_GITHUB_REPO}" ]] || _hb_match HB_GITHUB_REPO '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' "must be owner/name"
 
   _hb_match HB_SUBNET '^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[12][0-9]|3[0-2])$' "must be an IPv4 CIDR such as 172.28.0.0/16"
@@ -208,9 +300,9 @@ hb_validate_config() {
     _hb_bad "HB_RUNNERS_MACOS_DIR='${HB_RUNNERS_MACOS_DIR}': must be an absolute path without spaces"
   if [[ "${HB_RUNNERS}" == "on" ]]; then
     [[ -n "${HB_GITHUB_REPO}" ]] || \
-      _hb_bad "HB_RUNNERS=on needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
+      _hb_bad "HB_RUNNERS needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
   elif [[ "${HB_RUNNERS_MACOS}" == "on" ]]; then
-    _hb_bad "HB_RUNNERS_MACOS=on needs HB_RUNNERS=on (the macOS runner is scaled with the others)"
+    _hb_bad "HB_RUNNERS_MACOS needs HB_RUNNERS (the macOS runner is scaled with the others)"
   fi
   # --- end CI runners ------------------------------------------------------------
   _hb_validate_obs
@@ -255,7 +347,7 @@ hb_require_valid_config() {
     {
       printf '\n%serror:%s the configuration is not valid%s\n' "${HB_RED}" "${HB_RESET}" \
         "${HB_CONFIG_FILE:+ (${HB_CONFIG_FILE})}"
-      printf '    - %s\n' "${HB_CONFIG_ERRORS[@]}"
+      printf '%s\n' "${HB_CONFIG_ERRORS[@]}" | hb_config_label | sed 's/^/    - /'
     } >&2
     exit 1
   fi

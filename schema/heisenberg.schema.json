@@ -1,0 +1,948 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/GitCoder052023/Heisenberg/main/schema/heisenberg.schema.json",
+  "title": "Heisenberg manifest",
+  "description": "heisenberg.json: how Heisenberg hosts one app. Commit it; secrets never go here. Each setting can be overridden for one run by the environment variable named in its x-hb-env.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "domain"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The schema, for editor completion."
+    },
+    "name": {
+      "description": "A short slug for the app: 2-32 lowercase letters, digits and dashes, starting with a letter. It names the compose project, the image, the launchd agents and the state directory.",
+      "type": "string",
+      "x-hb-env": "HB_APP_NAME"
+    },
+    "domain": {
+      "description": "The public hostname the tunnel serves, such as api.example.com. The gateway answers only this name and closes the connection on any other Host header.",
+      "type": "string",
+      "x-hb-env": "HB_SERVER_NAME"
+    },
+    "app": {
+      "type": "object",
+      "description": "Your app and its container. See the app contract in the README.",
+      "additionalProperties": false,
+      "properties": {
+        "port": {
+          "description": "The port the app listens on inside its container. Never published.",
+          "type": "integer",
+          "default": 3000,
+          "x-hb-env": "HB_APP_PORT"
+        },
+        "healthPath": {
+          "description": "Liveness: answers while the process is up. Public, through the gateway.",
+          "type": "string",
+          "default": "/health",
+          "x-hb-env": "HB_HEALTH_PATH"
+        },
+        "readyPath": {
+          "description": "Readiness: 2xx once the app can serve (database reachable and so on). On the admin port only. A deploy waits for it.",
+          "type": "string",
+          "default": "/ready",
+          "x-hb-env": "HB_READY_PATH"
+        },
+        "readyMatch": {
+          "description": "An extended regex the readiness body must also match, such as \"status\":\"ready\". Empty = any 2xx.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_READY_MATCH"
+        },
+        "command": {
+          "description": "The command the image runs, such as \"node server.js\". Needed only for the in-container env policy guard, because replacing the entrypoint discards the image's CMD. Empty = the policy is checked on the host only.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_APP_COMMAND"
+        },
+        "user": {
+          "description": "Run the container as this user. Empty = the image's own USER.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_APP_USER"
+        },
+        "readOnly": {
+          "description": "Read-only root filesystem with a tmpfs /tmp. Turn off only if the app must write inside its own image.",
+          "type": "boolean",
+          "default": true,
+          "x-hb-env": "HB_APP_READ_ONLY"
+        },
+        "crashPattern": {
+          "description": "An extended regex for log lines that mean the process crashed. A match during the soak fails the release and rolls it back.",
+          "type": "string",
+          "default": "FATAL|[Pp]anic:|uncaughtException|unhandledRejection|Traceback \\(most recent call last\\)|Segmentation fault|OutOfMemoryError",
+          "x-hb-env": "HB_CRASH_PATTERN"
+        },
+        "metricsPath": {
+          "description": "The app's Prometheus endpoint, scraped through the admin port by hb obs. Empty = not scraped.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_APP_METRICS_PATH"
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "description": "Where production deploys from.",
+      "additionalProperties": false,
+      "properties": {
+        "git": {
+          "description": "The repository production clones and deploys from.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_GIT_URL"
+        },
+        "branch": {
+          "description": "The branch production follows.",
+          "type": "string",
+          "default": "main",
+          "x-hb-env": "HB_BRANCH"
+        },
+        "githubRepo": {
+          "description": "owner/name on GitHub, for the CI gate, incident issues and runners. Empty = worked out from source.git when it is a github.com URL.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_GITHUB_REPO"
+        }
+      }
+    },
+    "build": {
+      "type": "object",
+      "description": "How the image is built and kept.",
+      "additionalProperties": false,
+      "properties": {
+        "dockerfile": {
+          "description": "Relative to the repository root.",
+          "type": "string",
+          "default": "Dockerfile",
+          "x-hb-env": "HB_DOCKERFILE"
+        },
+        "context": {
+          "description": "The build context, relative to the repository root.",
+          "type": "string",
+          "default": ".",
+          "x-hb-env": "HB_BUILD_CONTEXT"
+        },
+        "image": {
+          "description": "The local image name. Default: the app name.",
+          "type": "string",
+          "x-hb-env": "HB_IMAGE_NAME"
+        },
+        "keep": {
+          "description": "How many images to keep for rollbacks, on top of the live, previous and last good ones. At least 2.",
+          "type": "integer",
+          "default": 5,
+          "x-hb-env": "HB_IMAGE_KEEP"
+        },
+        "reuseTestedImage": {
+          "description": "Deploy the image CI built and tested when its commit label matches, instead of building a second artifact from the same source.",
+          "type": "boolean",
+          "default": true,
+          "x-hb-env": "HB_REUSE_TESTED_IMAGE"
+        },
+        "labelPrefix": {
+          "description": "The reverse-DNS prefix of the labels Heisenberg puts on images.",
+          "type": "string",
+          "default": "io.heisenberg",
+          "x-hb-env": "HB_LABEL_PREFIX"
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "description": "What the app container may use. Two copies run side by side during a deploy, so Docker's VM needs room for twice the memory.",
+      "additionalProperties": false,
+      "properties": {
+        "cpus": {
+          "description": "The CPU ceiling, such as 2 or 1.5.",
+          "type": "number",
+          "default": 2,
+          "x-hb-env": "HB_APP_CPUS"
+        },
+        "memory": {
+          "description": "The memory ceiling, such as 512m or 2g.",
+          "type": "string",
+          "default": "1g",
+          "x-hb-env": "HB_APP_MEMORY"
+        },
+        "minCpus": {
+          "description": "The resource governor never lowers the CPU ceiling below this.",
+          "type": "number",
+          "default": 0.5,
+          "x-hb-env": "HB_APP_CPUS_MIN"
+        },
+        "hostReserveCpus": {
+          "description": "Cores the governor keeps free for whoever is using the Mac.",
+          "type": "integer",
+          "default": 2,
+          "x-hb-env": "HB_HOST_RESERVE_CPUS"
+        },
+        "pids": {
+          "description": "The most processes the container may run.",
+          "type": "integer",
+          "default": 512,
+          "x-hb-env": "HB_APP_PIDS_LIMIT"
+        },
+        "tmpfs": {
+          "description": "The size of the tmpfs /tmp on a read-only container.",
+          "type": "string",
+          "default": "64m",
+          "x-hb-env": "HB_APP_TMPFS_SIZE"
+        }
+      }
+    },
+    "ports": {
+      "type": "object",
+      "description": "Ports published on 127.0.0.1 only. All must differ.",
+      "additionalProperties": false,
+      "properties": {
+        "gateway": {
+          "description": "The gateway: the tunnel's origin.",
+          "type": "integer",
+          "default": 8090,
+          "x-hb-env": "HB_GATEWAY_PORT"
+        },
+        "admin": {
+          "description": "Readiness, metrics and nginx counters. Never public.",
+          "type": "integer",
+          "default": 8091,
+          "x-hb-env": "HB_ADMIN_PORT"
+        },
+        "tunnelMetrics": {
+          "description": "cloudflared's metrics and readiness.",
+          "type": "integer",
+          "default": 20241,
+          "x-hb-env": "HB_TUNNEL_METRICS_PORT"
+        },
+        "grafana": {
+          "description": "Grafana (hb obs).",
+          "type": "integer",
+          "default": 3000,
+          "x-hb-env": "HB_GRAFANA_PORT"
+        },
+        "prometheus": {
+          "description": "Prometheus (hb obs).",
+          "type": "integer",
+          "default": 9090,
+          "x-hb-env": "HB_PROMETHEUS_PORT"
+        },
+        "alertmanager": {
+          "description": "Alertmanager (hb obs).",
+          "type": "integer",
+          "default": 9093,
+          "x-hb-env": "HB_ALERTMANAGER_PORT"
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "description": "The stack's Docker network.",
+      "additionalProperties": false,
+      "properties": {
+        "subnet": {
+          "description": "The compose bridge subnet. Pinned because the gateway trusts it for the real client IP. Outside Docker's automatic pools; give each app on the same Mac its own.",
+          "type": "string",
+          "default": "10.213.0.0/24",
+          "x-hb-env": "HB_SUBNET"
+        }
+      }
+    },
+    "gateway": {
+      "type": "object",
+      "description": "The nginx gateway in front of the app.",
+      "additionalProperties": false,
+      "properties": {
+        "rate": {
+          "description": "The per-client request rate, such as 50r/s or 600r/m.",
+          "type": "string",
+          "default": "50r/s",
+          "x-hb-env": "HB_RATE"
+        },
+        "burst": {
+          "description": "Requests a client may queue above the rate.",
+          "type": "integer",
+          "default": 100,
+          "x-hb-env": "HB_BURST"
+        },
+        "connLimit": {
+          "description": "Concurrent connections per client.",
+          "type": "integer",
+          "default": 60,
+          "x-hb-env": "HB_CONN_LIMIT"
+        },
+        "maxBody": {
+          "description": "The largest request body, such as 5m.",
+          "type": "string",
+          "default": "5m",
+          "x-hb-env": "HB_MAX_BODY"
+        },
+        "methods": {
+          "description": "The HTTP methods let through. Anything else gets 405.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "OPTIONS"
+          ],
+          "x-hb-env": "HB_ALLOWED_METHODS",
+          "x-hb-join": " "
+        },
+        "blockedPrefixes": {
+          "description": "Path prefixes answered 404 at the gateway and never proxied, such as /admin.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "x-hb-env": "HB_BLOCKED_PREFIXES",
+          "x-hb-join": " "
+        },
+        "securityContact": {
+          "description": "An email address served at /.well-known/security.txt. Empty = no security.txt.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_SECURITY_CONTACT"
+        },
+        "hsts": {
+          "description": "Send Strict-Transport-Security.",
+          "type": "boolean",
+          "default": true,
+          "x-hb-env": "HB_HSTS"
+        },
+        "csp": {
+          "description": "The Content-Security-Policy header. The default suits a JSON API; an app that serves HTML needs its own.",
+          "type": "string",
+          "default": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+          "x-hb-env": "HB_CSP"
+        },
+        "image": {
+          "description": "The nginx image, pinned by digest so a deploy never pulls something nobody reviewed.",
+          "type": "string",
+          "default": "nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236",
+          "x-hb-env": "HB_NGINX_IMAGE"
+        },
+        "webhooks": {
+          "type": "object",
+          "description": "Exact paths, such as webhooks, that get a stricter rate class of their own.",
+          "additionalProperties": false,
+          "properties": {
+            "paths": {
+              "description": "The exact paths, such as /webhooks/stripe.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": [],
+              "x-hb-env": "HB_HOOK_PATHS",
+              "x-hb-join": " "
+            },
+            "rate": {
+              "description": "Their rate, such as 20r/s.",
+              "type": "string",
+              "default": "20r/s",
+              "x-hb-env": "HB_HOOK_RATE"
+            },
+            "burst": {
+              "description": "Their burst.",
+              "type": "integer",
+              "default": 40,
+              "x-hb-env": "HB_HOOK_BURST"
+            }
+          }
+        }
+      }
+    },
+    "redis": {
+      "type": "object",
+      "description": "An optional private Redis on the internal network, reachable as redis://redis:6379 with REDIS_PASSWORD from the app env file.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Run the private Redis.",
+          "type": "boolean",
+          "default": false,
+          "x-hb-env": "HB_REDIS"
+        },
+        "maxMemory": {
+          "description": "Redis maxmemory, such as 256mb.",
+          "type": "string",
+          "default": "256mb",
+          "x-hb-env": "HB_REDIS_MAX_MEMORY"
+        },
+        "memoryLimit": {
+          "description": "The container's memory ceiling, such as 384m.",
+          "type": "string",
+          "default": "384m",
+          "x-hb-env": "HB_REDIS_MEMORY_LIMIT"
+        },
+        "eviction": {
+          "description": "What Redis does when full: noeviction refuses writes (safe for queues and sessions); allkeys-lru drops old keys (right for a pure cache).",
+          "type": "string",
+          "enum": [
+            "noeviction",
+            "allkeys-lru",
+            "allkeys-lfu",
+            "volatile-lru",
+            "volatile-lfu",
+            "volatile-ttl",
+            "allkeys-random",
+            "volatile-random"
+          ],
+          "default": "noeviction",
+          "x-hb-env": "HB_REDIS_EVICTION"
+        },
+        "image": {
+          "description": "The Redis image, pinned by digest.",
+          "type": "string",
+          "default": "redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499",
+          "x-hb-env": "HB_REDIS_IMAGE"
+        }
+      }
+    },
+    "ci": {
+      "type": "object",
+      "description": "The CI gate.",
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "description": "Deploy a commit only when the GitHub check ci.check passed on it. false = deploy whatever the branch points at.",
+          "type": "boolean",
+          "default": false,
+          "x-hb-env": "HB_CI_GATE",
+          "x-hb-true": "required",
+          "x-hb-false": "off"
+        },
+        "check": {
+          "description": "The name of the GitHub check that must pass, such as \"Deploy gate\".",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_CI_CHECK_NAME"
+        },
+        "maxWaitMinutes": {
+          "description": "Report a commit whose check has not finished after this long.",
+          "type": "integer",
+          "default": 60,
+          "x-hb-env": "HB_CI_MAX_WAIT_MINUTES"
+        }
+      }
+    },
+    "deploy": {
+      "type": "object",
+      "description": "The gates every release passes.",
+      "additionalProperties": false,
+      "properties": {
+        "readySeconds": {
+          "description": "How long the new release has to answer ready.",
+          "type": "integer",
+          "default": 60,
+          "x-hb-env": "HB_HEALTH_ATTEMPTS"
+        },
+        "warmupProbes": {
+          "description": "Consecutive ready answers before cutover.",
+          "type": "integer",
+          "default": 10,
+          "x-hb-env": "HB_WARMUP_PROBES"
+        },
+        "warmupSeconds": {
+          "description": "How long the warm-up may take.",
+          "type": "integer",
+          "default": 60,
+          "x-hb-env": "HB_WARMUP_SECONDS"
+        },
+        "smoke": {
+          "description": "A shell command run after cutover against the live stack; non-zero rolls back. It gets HB_SMOKE_URL (the gateway) and HB_SMOKE_HOST (the Host header to send).",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_SMOKE_CMD"
+        },
+        "soakSeconds": {
+          "description": "How long the new release is watched after cutover.",
+          "type": "integer",
+          "default": 60,
+          "x-hb-env": "HB_SOAK_SECONDS"
+        },
+        "soakProbes": {
+          "description": "Synthetic requests during the soak.",
+          "type": "integer",
+          "default": 3,
+          "x-hb-env": "HB_SOAK_PROBES"
+        },
+        "soakMax5xx": {
+          "description": "Gateway 5xx answers tolerated during the soak.",
+          "type": "integer",
+          "default": 0,
+          "x-hb-env": "HB_SOAK_MAX_5XX"
+        },
+        "lockWaitSeconds": {
+          "description": "How long a deploy waits for another one to finish. 0 = fail at once.",
+          "type": "integer",
+          "default": 0,
+          "x-hb-env": "HB_LOCK_WAIT_SECONDS"
+        }
+      }
+    },
+    "incidents": {
+      "type": "object",
+      "description": "Incident reports for failed releases. They are always written to the state directory.",
+      "additionalProperties": false,
+      "properties": {
+        "github": {
+          "description": "Also open each report as an issue on source.githubRepo.",
+          "type": "boolean",
+          "default": false,
+          "x-hb-env": "HB_INCIDENTS",
+          "x-hb-true": "github",
+          "x-hb-false": "off"
+        },
+        "labels": {
+          "description": "Labels for those issues.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "incident",
+            "production"
+          ],
+          "x-hb-env": "HB_INCIDENT_LABELS",
+          "x-hb-join": ","
+        }
+      }
+    },
+    "autoDeploy": {
+      "type": "object",
+      "description": "The watcher that deploys pushes (hb agents install).",
+      "additionalProperties": false,
+      "properties": {
+        "intervalSeconds": {
+          "description": "How often it polls the branch. At least 30.",
+          "type": "integer",
+          "default": 120,
+          "x-hb-env": "HB_WATCH_INTERVAL"
+        },
+        "settleSeconds": {
+          "description": "How long a new commit sits before it is deployed, so a burst of pushes becomes one release.",
+          "type": "integer",
+          "default": 60,
+          "x-hb-env": "HB_SETTLE_SECONDS"
+        }
+      }
+    },
+    "envPolicy": {
+      "description": "Rules for the app env file, checked on the host before every deploy and, when app.command is set, again inside the container at every start. Problems name variables, never values.",
+      "x-hb-env": "HB_POLICY_RULES",
+      "x-hb-kind": "policy",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "require": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Variables that must be set and non-empty."
+        },
+        "forbid": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/stringOrList"
+          },
+          "description": "Variable -> a value (or values) it must not equal."
+        },
+        "requireMatch": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/stringOrList"
+          },
+          "description": "Variable -> an extended regex (or several) it must match."
+        },
+        "forbidMatch": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/stringOrList"
+          },
+          "description": "Variable -> an extended regex (or several) it must not match."
+        },
+        "minLength": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "description": "Variable -> its minimum length in characters."
+        }
+      }
+    },
+    "paths": {
+      "type": "object",
+      "description": "Where things live on this Mac. The defaults suit almost everyone; every path must be absolute and free of spaces.",
+      "additionalProperties": false,
+      "properties": {
+        "root": {
+          "description": "Everything Heisenberg keeps for this app. Default: ~/.heisenberg/<name>.",
+          "type": "string",
+          "x-hb-env": "HB_ROOT"
+        },
+        "repo": {
+          "description": "The production checkout. Default: <root>/repo.",
+          "type": "string",
+          "x-hb-env": "HB_REPO"
+        },
+        "state": {
+          "description": "What is live, locks, markers and incidents. Default: <root>/state.",
+          "type": "string",
+          "x-hb-env": "HB_STATE"
+        },
+        "rendered": {
+          "description": "Rendered gateway, Redis and compose files. Default: <root>/config.",
+          "type": "string",
+          "x-hb-env": "HB_RENDERED"
+        },
+        "envFile": {
+          "description": "The app's secrets as KEY=value lines, mode 600, never in git. Default: <root>/app.env.",
+          "type": "string",
+          "x-hb-env": "HB_ENV_FILE"
+        },
+        "logDir": {
+          "description": "Agent logs. Default: ~/Library/Logs/heisenberg/<name>.",
+          "type": "string",
+          "x-hb-env": "HB_LOG_DIR"
+        }
+      }
+    },
+    "stack": {
+      "type": "object",
+      "description": "The compose project.",
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "description": "The compose project name. Default: hb-<name>.",
+          "type": "string",
+          "x-hb-env": "HB_COMPOSE_PROJECT"
+        }
+      }
+    },
+    "tunnel": {
+      "type": "object",
+      "description": "The Cloudflare Tunnel (hb tunnel).",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "The tunnel's name. Default: <name>-mac.",
+          "type": "string",
+          "x-hb-env": "HB_TUNNEL_NAME"
+        },
+        "dir": {
+          "description": "cloudflared's directory. Default: ~/.cloudflared.",
+          "type": "string",
+          "x-hb-env": "HB_TUNNEL_DIR"
+        },
+        "config": {
+          "description": "The tunnel config Heisenberg writes. Default: <tunnel.dir>/hb-<name>.yml.",
+          "type": "string",
+          "x-hb-env": "HB_TUNNEL_CONFIG"
+        }
+      }
+    },
+    "launchd": {
+      "type": "object",
+      "description": "The launchd agents (hb agents).",
+      "additionalProperties": false,
+      "properties": {
+        "agentsDir": {
+          "description": "Default: ~/Library/LaunchAgents.",
+          "type": "string",
+          "x-hb-env": "HB_LAUNCH_AGENTS"
+        },
+        "labelPrefix": {
+          "description": "The agents' label prefix. Default: io.heisenberg.<name>.",
+          "type": "string",
+          "x-hb-env": "HB_AGENT_PREFIX"
+        }
+      }
+    },
+    "bin": {
+      "type": "object",
+      "description": "The tools Heisenberg calls. Names are looked up on PATH.",
+      "additionalProperties": false,
+      "properties": {
+        "docker": {
+          "description": "docker.",
+          "type": "string",
+          "default": "docker",
+          "x-hb-env": "HB_DOCKER_BIN"
+        },
+        "git": {
+          "description": "git.",
+          "type": "string",
+          "default": "git",
+          "x-hb-env": "HB_GIT_BIN"
+        },
+        "gh": {
+          "description": "The GitHub CLI.",
+          "type": "string",
+          "default": "gh",
+          "x-hb-env": "HB_GH_BIN"
+        },
+        "cloudflared": {
+          "description": "cloudflared.",
+          "type": "string",
+          "default": "cloudflared",
+          "x-hb-env": "HB_CLOUDFLARED_BIN"
+        },
+        "node": {
+          "description": "node, for the resource governor.",
+          "type": "string",
+          "default": "node",
+          "x-hb-env": "HB_NODE_BIN"
+        }
+      }
+    },
+    "observability": {
+      "type": "object",
+      "description": "The monitoring stack (hb obs).",
+      "additionalProperties": false,
+      "properties": {
+        "project": {
+          "description": "Its compose project. Default: hb-<name>-obs.",
+          "type": "string",
+          "x-hb-env": "HB_OBS_PROJECT"
+        },
+        "envFile": {
+          "description": "Its secrets (Telegram, Grafana). Default: <root>/observability.env.",
+          "type": "string",
+          "x-hb-env": "HB_OBS_ENV_FILE"
+        },
+        "logRetentionDays": {
+          "description": "Days of logs Loki keeps.",
+          "type": "integer",
+          "default": 30,
+          "x-hb-env": "HB_LOG_RETENTION_DAYS"
+        },
+        "metricsRetentionDays": {
+          "description": "Days of metrics Prometheus keeps.",
+          "type": "integer",
+          "default": 30,
+          "x-hb-env": "HB_METRICS_RETENTION_DAYS"
+        },
+        "metricsRetentionSize": {
+          "description": "Prometheus stops at this size first, such as 8GB.",
+          "type": "string",
+          "default": "8GB",
+          "x-hb-env": "HB_METRICS_RETENTION_SIZE"
+        },
+        "timezone": {
+          "description": "The IANA time zone alerts are written in, such as Europe/Berlin.",
+          "type": "string",
+          "default": "UTC",
+          "x-hb-env": "HB_OBS_TIMEZONE"
+        },
+        "probeUrls": {
+          "description": "Other URLs probed every 30 seconds, such as the frontends that call the backend. Watched, not owned: their alert is a warning.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "x-hb-env": "HB_OBS_PROBE_URLS",
+          "x-hb-join": " "
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "description": "The optional Cloudflare Worker in front of the domain (hb edge). It answers a clean 503 while the Mac is offline, knows about planned downtime, and checks uptime from outside. Every request then runs the Worker: mind the Workers plan's quota.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Use the edge Worker.",
+          "type": "boolean",
+          "default": false,
+          "x-hb-env": "HB_EDGE"
+        },
+        "zone": {
+          "description": "The Cloudflare zone the domain lives in, such as example.com.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_EDGE_ZONE"
+        },
+        "checkMinutes": {
+          "description": "Minutes between uptime checks, 1-59.",
+          "type": "integer",
+          "default": 5,
+          "x-hb-env": "HB_EDGE_CHECK_MINUTES"
+        },
+        "kvNamespace": {
+          "description": "The 32-character KV namespace id that npx wrangler kv namespace create HB_KV prints.",
+          "type": "string",
+          "default": "",
+          "x-hb-env": "HB_EDGE_KV_ID"
+        }
+      }
+    },
+    "runners": {
+      "type": "object",
+      "description": "Optional self-hosted GitHub Actions runners on this Mac for source.githubRepo (hb runners), started only while GitHub has a run queued or in progress. Jobs share the Mac and its Docker daemon with production: see ci-runner/README.md.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Run the runners.",
+          "type": "boolean",
+          "default": false,
+          "x-hb-env": "HB_RUNNERS"
+        },
+        "count": {
+          "description": "Linux runners (capped containers) taking jobs side by side, 1-8.",
+          "type": "integer",
+          "default": 2,
+          "x-hb-env": "HB_RUNNERS_COUNT"
+        },
+        "idleMinutes": {
+          "description": "Stop them this long after the last run finished.",
+          "type": "integer",
+          "default": 10,
+          "x-hb-env": "HB_RUNNERS_IDLE_MINUTES"
+        },
+        "memory": {
+          "description": "Memory per runner, with swap pinned to it.",
+          "type": "string",
+          "default": "2560m",
+          "x-hb-env": "HB_RUNNERS_MEMORY"
+        },
+        "cpus": {
+          "description": "CPUs per runner.",
+          "type": "number",
+          "default": 4,
+          "x-hb-env": "HB_RUNNERS_CPUS"
+        },
+        "name": {
+          "description": "Registered as <name>-1, <name>-2 and so on. Default: <app name>-mac.",
+          "type": "string",
+          "x-hb-env": "HB_RUNNERS_NAME"
+        },
+        "labels": {
+          "description": "The labels jobs reach them by. Default: self-hosted, linux, arm64, hb-<app name>.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-hb-env": "HB_RUNNERS_LABELS",
+          "x-hb-join": ","
+        },
+        "minFreeGb": {
+          "description": "Refuse a job below this much free disk.",
+          "type": "integer",
+          "default": 25,
+          "x-hb-env": "HB_RUNNERS_MIN_FREE_GB"
+        },
+        "lockWaitSeconds": {
+          "description": "How long a job waits for a production deploy holding the lock before refusing.",
+          "type": "integer",
+          "default": 900,
+          "x-hb-env": "HB_RUNNERS_LOCK_WAIT_SECONDS"
+        },
+        "buildCache": {
+          "description": "The build cache is pruned to this after every job.",
+          "type": "string",
+          "default": "8GB",
+          "x-hb-env": "HB_RUNNERS_BUILD_CACHE"
+        },
+        "packages": {
+          "description": "Extra Debian packages for the runner image.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "x-hb-env": "HB_RUNNERS_PACKAGES",
+          "x-hb-join": " "
+        },
+        "version": {
+          "description": "GitHub's runner release. Bump it with both checksums.",
+          "type": "string",
+          "default": "2.338.2",
+          "x-hb-env": "HB_RUNNERS_VERSION"
+        },
+        "sha256Linux": {
+          "description": "The Linux release tarball's SHA-256.",
+          "type": "string",
+          "default": "670adb2f268fe21dcbb58b3db0e0aa9d5b3bddfe2c651481336e561ff86de945",
+          "x-hb-env": "HB_RUNNERS_SHA256_LINUX"
+        },
+        "sha256Macos": {
+          "description": "The macOS release tarball's SHA-256.",
+          "type": "string",
+          "default": "25a065af409ffa317ab4d5a3b614dd15fc9c40f2172bc1b35a1b1258e919a388",
+          "x-hb-env": "HB_RUNNERS_SHA256_MACOS"
+        },
+        "macos": {
+          "type": "object",
+          "description": "A native macOS runner (no container, no caps) for jobs that need macOS itself. Install it once with hb runners macos install.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "description": "Run the macOS runner. Needs runners.enabled.",
+              "type": "boolean",
+              "default": false,
+              "x-hb-env": "HB_RUNNERS_MACOS"
+            },
+            "labels": {
+              "description": "Default: self-hosted, macOS, ARM64, hb-<app name>-native.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "x-hb-env": "HB_RUNNERS_MACOS_LABELS",
+              "x-hb-join": ","
+            },
+            "dir": {
+              "description": "Where it is installed. Default: <root>/runner-macos.",
+              "type": "string",
+              "x-hb-env": "HB_RUNNERS_MACOS_DIR"
+            }
+          }
+        }
+      }
+    },
+    "doctor": {
+      "type": "object",
+      "description": "hb doctor.",
+      "additionalProperties": false,
+      "properties": {
+        "minFreeGb": {
+          "description": "Warn below this much free disk.",
+          "type": "integer",
+          "default": 20,
+          "x-hb-env": "HB_DOCTOR_MIN_FREE_GB"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "stringOrList": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1
+        }
+      ]
+    }
+  }
+}

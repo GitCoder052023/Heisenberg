@@ -3,12 +3,12 @@
 # hb-config:  required
 # hb-usage:   hb obs init | render [--check] | up | down | status | test-alert | logs <service>
 # hb-help:    Prometheus, Alertmanager (to Telegram), Loki, Grafana Alloy, Grafana and
-# hb-help:    exporters, as a compose project of their own (HB_OBS_PROJECT). They watch
+# hb-help:    exporters, as a compose project of their own (observability.project). They watch
 # hb-help:    the app stack, the gateway, the tunnel, the public and admin endpoints,
 # hb-help:    both disks and the deploy state, and never start, stop or reconfigure
 # hb-help:    the app stack: stop them all and the backend serves exactly as before.
 # hb-help:
-# hb-help:    init        create HB_OBS_ENV_FILE (mode 600) with a generated Grafana
+# hb-help:    init        create observability.envFile (mode 600) with a generated Grafana
 # hb-help:                password; put your Telegram bot token and chat id in it
 # hb-help:    render      write the configs into HB_RENDERED/observability; with
 # hb-help:                --check, also validate every one with the pinned binaries
@@ -24,7 +24,7 @@
 # hb-help:    logs        follow one service's logs (prometheus, loki, alloy, ...)
 # hb-help:
 # hb-help:    Grafana, Prometheus and Alertmanager listen on 127.0.0.1 only
-# hb-help:    (HB_GRAFANA_PORT, HB_PROMETHEUS_PORT, HB_ALERTMANAGER_PORT). From another
+# hb-help:    (ports.grafana, ports.prometheus, ports.alertmanager). From another
 # hb-help:    device, use an SSH tunnel: ssh -N -L 3000:127.0.0.1:3000 you@this-mac.local
 # hb-help:
 # hb-help:    Never `docker compose down -v` this project: -v deletes the metrics and

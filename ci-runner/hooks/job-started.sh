@@ -15,7 +15,7 @@
 # coincidence: two releases at once used to fail the second one here, because
 # one's deploy held the lock while the other's CI started.
 #
-# Settings (environment; `hb runners up` sets them from heisenberg.env):
+# Settings (environment; `hb runners up` sets them from heisenberg.json):
 #   HB_GUARD_STATE              the production state directory (bind-mounted
 #                               read-only at /host-state in the container)
 #   HB_GUARD_MIN_FREE_GB        refuse below this much free disk (default 25)

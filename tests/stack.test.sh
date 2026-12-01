@@ -38,7 +38,7 @@ test_app_is_hardened() {
   assert_contains "${COMPOSE}" "no-new-privileges:true"
   assert_contains "${COMPOSE}" "read_only: true"
   assert_contains "${COMPOSE}" 'mem_limit: "1g"'
-  assert_contains "${COMPOSE}" "cpus: 2.0"
+  assert_contains "${COMPOSE}" "cpus: 2"
   assert_contains "${COMPOSE}" "pids_limit: 512"
   assert_contains "${COMPOSE}" 'max-size: "20m"'
 }

@@ -5,7 +5,7 @@ _load() {   # extra config lines
   write_config "$@"
   source "${HB_HOME}/lib/core.sh"
   source "${HB_HOME}/lib/config.sh"
-  hb_load_config "${WORK}/heisenberg.env"
+  hb_load_config "${WORK}/heisenberg.json"
   hb_use state lock compose github images probe gates incident
   mkdir -p "${HB_STATE}"
 }
@@ -14,7 +14,7 @@ test_lock_is_exclusive() {
   _load
   hb_acquire_lock
   assert_eq "$$" "$(cat "${HB_STATE}/deploy.lock/pid")"
-  run bash -c "source '${HB_HOME}/lib/core.sh'; source '${HB_HOME}/lib/config.sh'; hb_load_config '${WORK}/heisenberg.env'; hb_use lock; hb_acquire_lock"
+  run bash -c "source '${HB_HOME}/lib/core.sh'; source '${HB_HOME}/lib/config.sh'; hb_load_config '${WORK}/heisenberg.json'; hb_use lock; hb_acquire_lock"
   assert_rc 1
   assert_contains "${OUT}" "another deploy is running"
   hb_release_lock

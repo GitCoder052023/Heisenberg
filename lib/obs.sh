@@ -131,7 +131,7 @@ _hb_obs_ysq() { local q="'"; printf "'%s'" "${1//${q}/${q}${q}}"; }
 _hb_obs_prometheus_yml() {
   # Project names are validated to [a-z0-9_-], so they are safe in a regex.
   cat <<EOF
-# Rendered by hb obs from heisenberg.env. Do not edit: rewritten by hb obs up.
+# Rendered by hb obs from heisenberg.json. Do not edit: rewritten by hb obs up.
 #
 # Every target is read-only. host.docker.internal is the Mac's loopback, where
 # the gateway's admin port (${HB_ADMIN_PORT}) and cloudflared's metrics
@@ -418,7 +418,7 @@ _hb_obs_compose_yml() {
   local dir="${HB_OBS_DIR}" redis=0
   hb_is_on "${HB_REDIS}" && redis=1
   cat <<EOF
-# Rendered by hb obs from heisenberg.env. Do not edit: rewritten by hb obs up.
+# Rendered by hb obs from heisenberg.json. Do not edit: rewritten by hb obs up.
 #
 # Metrics, logs, dashboards and alerts for ${HB_APP_NAME}, as a compose project of
 # its own beside ${HB_COMPOSE_PROJECT}. Nothing here is on the request path.

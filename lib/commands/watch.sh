@@ -2,13 +2,13 @@
 # hb-summary: One auto-deploy poll (run by launchd), or pause/resume auto-deploy
 # hb-config:  required
 # hb-usage:   hb watch [pause | resume]
-# hb-help:    Without arguments: one poll. launchd runs it every HB_WATCH_INTERVAL
+# hb-help:    Without arguments: one poll. launchd runs it every autoDeploy.intervalSeconds
 # hb-help:    seconds once `hb agents install` has been run. A poll:
 # hb-help:
 # hb-help:      1. sends any incident report still waiting for GitHub
 # hb-help:      2. checks the live release's first 15 minutes for trouble
-# hb-help:      3. fetches HB_BRANCH; if it moved, waits for its CI check (when
-# hb-help:         HB_CI_GATE=required), lets pushes settle for HB_SETTLE_SECONDS,
+# hb-help:      3. fetches source.branch; if it moved, waits for its CI check (when
+# hb-help:         ci.required), lets pushes settle for autoDeploy.settleSeconds,
 # hb-help:         and runs hb deploy on the newest commit.
 # hb-help:
 # hb-help:    A commit marked failed is not retried. Failures reach you as incident
@@ -17,7 +17,7 @@
 # hb-help:      pause    stop deploying pushes until resume (deploys by hand still work)
 # hb-help:      resume
 # hb-help:
-# hb-help:    With HB_RUNNERS=on, every poll (paused or not) also runs
+# hb-help:    With runners.enabled, every poll (paused or not) also runs
 # hb-help:    `hb runners autoscale` first.
 
 hb_use state lock compose checkout github gates incident

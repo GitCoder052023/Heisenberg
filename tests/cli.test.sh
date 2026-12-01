@@ -67,7 +67,7 @@ test_unknown_global_option_fails() {
 test_config_required_commands_explain_missing_file() {
   run "${HB}" doctor
   assert_rc 1
-  assert_contains "${OUT}" "no heisenberg.env here"
+  assert_contains "${OUT}" "no heisenberg.json here"
 }
 
 test_no_color_means_no_escape_codes() {
@@ -110,7 +110,7 @@ test_modules_load_alone() {
   for f in "${HB_HOME}"/lib/*.sh; do
     m="$(basename "${f}" .sh)"
     case "${m}" in core|config|cli) continue ;; esac
-    run bash -c "set -euo pipefail; source '${HB_HOME}/lib/core.sh'; source '${HB_HOME}/lib/config.sh'; hb_load_config '${WORK}/heisenberg.env'; hb_use ${m}"
+    run bash -c "set -euo pipefail; source '${HB_HOME}/lib/core.sh'; source '${HB_HOME}/lib/config.sh'; hb_load_config '${WORK}/heisenberg.json'; hb_use ${m}"
     assert_rc 0 "module ${m} does not load on its own"
   done
 }

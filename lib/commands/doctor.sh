@@ -76,13 +76,13 @@ _doc_docker() {
   if ((mem_mb >= need_mb)); then
     _ok "Docker VM memory ${mem_mb} MB (a deploy needs about ${need_mb} MB)"
   else
-    _bad "Docker VM memory ${mem_mb} MB; a deploy needs about ${need_mb} MB (two app copies at HB_APP_MEMORY=${HB_APP_MEMORY})" \
+    _bad "Docker VM memory ${mem_mb} MB; a deploy needs about ${need_mb} MB (two app copies at resources.memory ${HB_APP_MEMORY})" \
       "raise it in Docker Desktop > Settings > Resources, or lower HB_APP_MEMORY"
   fi
   if awk -v have="${cpus}" -v want="${HB_APP_CPUS}" 'BEGIN { exit !(have >= want) }'; then
     _ok "Docker VM CPUs ${cpus} (app ceiling ${HB_APP_CPUS})"
   else
-    _warn "Docker VM has ${cpus} CPUs, below HB_APP_CPUS=${HB_APP_CPUS}" "raise CPUs in Docker Desktop, or lower HB_APP_CPUS"
+    _warn "Docker VM has ${cpus} CPUs, below resources.cpus (${HB_APP_CPUS})" "raise CPUs in Docker Desktop, or lower resources.cpus"
   fi
 }
 
@@ -123,7 +123,7 @@ _doc_env_file() {
     if [[ "${pw}" =~ ^[A-Fa-f0-9]{32,}$ ]]; then
       _ok "REDIS_PASSWORD set"
     else
-      _bad "HB_REDIS=on but REDIS_PASSWORD in ${HB_ENV_FILE} is missing or under 32 hex characters" "openssl rand -hex 32"
+      _bad "redis.enabled but REDIS_PASSWORD in ${HB_ENV_FILE} is missing or under 32 hex characters" "openssl rand -hex 32"
     fi
   fi
 }
@@ -139,7 +139,7 @@ _doc_ports() {
          && "${HB_DOCKER_BIN}" ps --format '{{.Names}}' 2>/dev/null | grep -q "^${HB_COMPOSE_PROJECT}-nginx"; then
       _ok "port ${port} held by this app's gateway"
     else
-      _bad "port ${port} is already in use by ${who}" "stop it, or set HB_GATEWAY_PORT / HB_ADMIN_PORT in heisenberg.env"
+      _bad "port ${port} is already in use by ${who}" "stop it, or set ports.gateway / ports.admin in heisenberg.json"
     fi
   done
 }
@@ -173,10 +173,10 @@ _doc_tunnel() {
 _doc_config() {
   _ok "configuration valid (${HB_CONFIG_FILE})"
   if [[ -z "${HB_GIT_URL}" ]]; then
-    _bad "HB_GIT_URL is not set; deploys need a repository" "set HB_GIT_URL in ${HB_CONFIG_FILE}"
+    _bad "source.git is not set; deploys need a repository" "set source.git in ${HB_CONFIG_FILE}"
   fi
   if [[ "${HB_CI_GATE}" == "off" ]]; then
-    _warn "HB_CI_GATE=off: any commit on ${HB_BRANCH} is deployed, passing CI or not" "HB_CI_GATE=required and HB_CI_CHECK_NAME in heisenberg.env"
+    _warn "ci.required is false: any commit on ${HB_BRANCH} is deployed, passing CI or not" "set ci.required to true and ci.check in heisenberg.json"
   else
     _ok "deploys gated on the \"${HB_CI_CHECK_NAME}\" check"
   fi

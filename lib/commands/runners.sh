@@ -2,20 +2,20 @@
 # hb-summary: On-demand GitHub Actions runners on this Mac (optional)
 # hb-config:  required
 # hb-usage:   hb runners status | up | down | autoscale | logs [N] | build | macos install|uninstall|status
-# hb-help:    Self-hosted runners for HB_GITHUB_REPO that exist only while CI needs
-# hb-help:    them. Turn the module on with HB_RUNNERS=on; hb watch then runs
+# hb-help:    Self-hosted runners for source.githubRepo that exist only while CI needs
+# hb-help:    them. Turn the module on with runners.enabled; hb watch then runs
 # hb-help:    `autoscale` every poll, so nobody starts or stops them by hand.
 # hb-help:
 # hb-help:      status     the runners, how GitHub sees them, and the host's free disk
-# hb-help:      up         register and start HB_RUNNERS_COUNT Linux runners now
+# hb-help:      up         register and start runners.count Linux runners now
 # hb-help:      down       stop them (and the macOS runner), and drop registrations
 # hb-help:                 GitHub still lists as offline
 # hb-help:      autoscale  one decision: start them when a run is queued or in
-# hb-help:                 progress, stop them HB_RUNNERS_IDLE_MINUTES after the last
+# hb-help:                 progress, stop them runners.idleMinutes after the last
 # hb-help:                 one, change nothing when GitHub does not answer
 # hb-help:      logs [N]   follow Linux runner N's log (default 1)
 # hb-help:      build      rebuild the runner image (up does it when the sources change)
-# hb-help:      macos ...  the native macOS runner (HB_RUNNERS_MACOS=on): install it
+# hb-help:      macos ...  the native macOS runner (runners.macos.enabled): install it
 # hb-help:                 once; autoscale starts and stops it with the others
 # hb-help:
 # hb-help:    Before every job the runner refuses it -- failing it, never skipping it --
@@ -30,7 +30,7 @@ cmd_runners() {
   case "${sub}" in
     status)    _runners_status ;;
     up)
-      [[ "${HB_RUNNERS}" == "on" ]] || hb_fail "CI runners are off. Set HB_RUNNERS=on in heisenberg.env first (see: hb help runners)."
+      [[ "${HB_RUNNERS}" == "on" ]] || hb_fail "CI runners are off. Set runners.enabled to true in heisenberg.json first (see: hb help runners)."
       hb_runners_up
       [[ "${HB_RUNNERS_MACOS}" == "on" ]] && hb_runners_macos_installed && hb_runners_macos start >/dev/null
       hb_hint "autoscale stops them ${HB_RUNNERS_IDLE_MINUTES}m after the last run, when hb watch is running"
@@ -52,7 +52,7 @@ cmd_runners() {
     macos)
       case "${1:-}" in
         install)
-          [[ "${HB_RUNNERS_MACOS}" == "on" ]] || hb_fail "set HB_RUNNERS_MACOS=on (and HB_RUNNERS=on) first"
+          [[ "${HB_RUNNERS_MACOS}" == "on" ]] || hb_fail "set runners.macos.enabled (and runners.enabled) to true in heisenberg.json first"
           hb_runners_macos_install ;;
         uninstall) hb_runners_macos_uninstall ;;
         status)    hb_runners_macos status ;;

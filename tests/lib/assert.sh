@@ -48,12 +48,28 @@ ${2:-}"
 
 calls() { cat "${STUBS}/$1.calls" 2>/dev/null || true; }
 
-# A minimal valid heisenberg.env in $WORK, plus any extra KEY=value lines.
+# A minimal valid heisenberg.json in $WORK, plus any extra settings given as
+# shell assignments by variable name ("HB_REDIS=on", 'HB_APP_COMMAND="a b"').
+# They go through the converter behind hb config --migrate, which keeps a value
+# it cannot convert as written, so a bad one reaches the loader's own checks.
 write_config() {
   {
     echo "HB_APP_NAME=demo"
     echo "HB_SERVER_NAME=api.example.com"
     echo "HB_GIT_URL=https://github.com/example/demo.git"
     printf '%s\n' "$@"
-  } >"${WORK}/heisenberg.env"
+  } >"${WORK}/.settings.sh"
+  local pairs=() item out
+  while IFS= read -r -d '' item; do pairs+=("${item}"); done < <(
+    env -i HOME="${HOME}" PATH="${PATH}" /bin/bash -c \
+      'source "$1" && for v in $(compgen -v HB_); do printf "%s\0%s\0" "$v" "${!v}"; done' _ "${WORK}/.settings.sh"
+  )
+  out="$(/usr/bin/osascript -l JavaScript "${HB_HOME}/lib/manifest.js" from-env \
+    "$(cat "${HB_HOME}/schema/heisenberg.schema.json")" "" "${pairs[@]}")"
+  [[ "${out}" == "#ok"* ]] || { echo "write_config: ${out}" >&2; return 1; }
+  tail -n +3 <<<"${out}" >"${WORK}/heisenberg.json"
+  rm -f "${WORK}/.settings.sh"
 }
+
+# A heisenberg.json in $WORK, exactly as given.
+write_manifest() { printf '%s\n' "$1" >"${WORK}/heisenberg.json"; }

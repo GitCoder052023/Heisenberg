@@ -32,8 +32,8 @@ test_healthy_mac_passes() {
 test_strict_fails_on_warnings() {
   _healthy_mac
   run "${HB}" doctor --strict
-  assert_rc 1   # HB_CI_GATE=off is a warning
-  assert_contains "${OUT}" "HB_CI_GATE=off"
+  assert_rc 1   # ci.required false is a warning
+  assert_contains "${OUT}" "ci.required is false"
 }
 
 test_docker_not_running() {

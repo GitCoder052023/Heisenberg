@@ -2,17 +2,17 @@
 # hb-summary: Ship a commit with zero downtime, and roll back if it misbehaves
 # hb-config:  required
 # hb-usage:   hb deploy [REF] [--force] [--no-build] [--skip-ci-gate]
-# hb-help:    REF is a branch, tag or commit (default: HB_BRANCH). The release
+# hb-help:    REF is a branch, tag or commit (default: source.branch). The release
 # hb-help:    goes through these gates, in order:
 # hb-help:
 # hb-help:      policy     the secrets file passes its env policy
-# hb-help:      CI         the HB_CI_CHECK_NAME check passed on the commit (when required)
+# hb-help:      CI         the ci.check check passed on the commit (when required)
 # hb-help:      build      the image builds (or CI's tested image is reused)
 # hb-help:      health     the new copy answers ready, before it gets traffic
-# hb-help:      warm-up    it stays ready for HB_WARMUP_PROBES answers in a row
+# hb-help:      warm-up    it stays ready for deploy.warmupProbes answers in a row
 # hb-help:      cutover    the gateway reloads onto it (a validated reload)
-# hb-help:      smoke      the public health route, then HB_SMOKE_CMD
-# hb-help:      soak       HB_SOAK_SECONDS of readiness, smoke probes, no restarts,
+# hb-help:      smoke      the public health route, then deploy.smoke
+# hb-help:      soak       deploy.soakSeconds of readiness, smoke probes, no restarts,
 # hb-help:                 no crash lines, no 5xx
 # hb-help:
 # hb-help:    A failure before cutover leaves production untouched. A failure after
@@ -130,7 +130,7 @@ cmd_deploy() {
     hb_info "${HB_IMAGE_NAME}:${TAG} was built from ${SHA} by $(hb_image_label "${TAG}" "${HB_LABEL_BUILT_BY}")"
   else
     hb_step "Building ${HB_IMAGE_NAME}:${TAG}"
-    [[ -f "${HB_REPO}/${HB_DOCKERFILE}" ]] || hb_fail "no ${HB_DOCKERFILE} in the repository (set HB_DOCKERFILE)"
+    [[ -f "${HB_REPO}/${HB_DOCKERFILE}" ]] || hb_fail "no ${HB_DOCKERFILE} in the repository (set build.dockerfile)"
     if ! hb_build_image "${TAG}" "${SHA}" "${WORK}/build.log"; then
       tail -40 "${WORK}/build.log" | hb_indent
       hb_mark_release_failed "${TAG}" "build"

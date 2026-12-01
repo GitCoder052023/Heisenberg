@@ -341,10 +341,11 @@ test_obs_renders_no_placeholder_and_no_template() {
 }
 
 test_obs_settings_are_validated() {
-  write_config "HB_OBS_TIMEZONE='Not a zone'" "HB_METRICS_RETENTION_SIZE=8G" "HB_OBS_PROBE_URLS=ftp://x" \
-    "HB_OBS_PROJECT=hb-demo" "HB_LOG_RETENTION_DAYS=0" "HB_CRASH_PATTERN='a
-b'"
-  run "${HB}" config --check
+  # As overrides, so the format checks run on values the manifest's types let through.
+  write_config
+  run env "HB_OBS_TIMEZONE=Not a zone" "HB_METRICS_RETENTION_SIZE=8G" "HB_OBS_PROBE_URLS=ftp://x" \
+    "HB_OBS_PROJECT=hb-demo" "HB_LOG_RETENTION_DAYS=0" "HB_CRASH_PATTERN=a
+b" "${HB}" config --check
   assert_rc 1
   assert_contains "${OUT}" "HB_OBS_TIMEZONE"
   assert_contains "${OUT}" "HB_METRICS_RETENTION_SIZE"

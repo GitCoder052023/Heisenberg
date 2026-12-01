@@ -1,14 +1,14 @@
 # hb-command: init
-# hb-summary: Create heisenberg.env and the secrets file for an app
+# hb-summary: Create heisenberg.json and the secrets file for an app
 # hb-config:  none
 # hb-usage:   hb init [--name NAME] [--domain HOST] [--git URL] [--branch B] [--port N] [--redis] [--yes] [--force]
-# hb-help:    Run it in your app's repository. It writes ./heisenberg.env (safe to
+# hb-help:    Run it in your app's repository. It writes ./heisenberg.json (safe to
 # hb-help:    commit) and ~/.heisenberg/<name>/app.env (secrets, mode 600, never
 # hb-help:    in git). Anything not given as an option is asked for, unless
 # hb-help:    --yes is passed or there is no terminal, in which case defaults are
 # hb-help:    used: the folder name, the git remote, branch main, port 3000.
 # hb-help:
-# hb-help:    An existing heisenberg.env is never overwritten without --force, and an
+# hb-help:    An existing heisenberg.json is never overwritten without --force, and an
 # hb-help:    existing app.env never at all.
 
 _init_slug() {
@@ -16,10 +16,10 @@ _init_slug() {
     | sed -e 's/--*/-/g' -e 's/^-//' -e 's/-$//' | cut -c1-32
 }
 
-# A value as a single-quoted shell word, so heisenberg.env (which is sourced)
-# reads it back literally whatever characters it holds.
-_init_quote() {
-  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+# A value for inside a JSON string: backslashes and double quotes escaped.
+# (Control characters, which a JSON string may not hold, are refused earlier.)
+_init_json() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
 # Asks unless the value is already set or we must not ask.
@@ -51,7 +51,7 @@ cmd_init() {
     esac
   done
 
-  local target="${PWD}/heisenberg.env"
+  local target="${PWD}/${HB_MANIFEST_NAME}"
   if [[ -f "${target}" && "${force}" != "1" ]]; then
     hb_fail "${target} already exists. Pass --force to replace it (app.env is never touched)."
   fi
@@ -66,21 +66,27 @@ cmd_init() {
   _init_ask branch  "Branch to deploy" "main"
   _init_ask port    "Port your app listens on inside its container" "3000"
 
+  [[ "${git_url}${branch}" != *[[:cntrl:]]* ]] || hb_fail "the repository URL and branch may not contain control characters"
   # Validate with the real rules before writing anything.
+  # shellcheck disable=SC2034  # read by hb_load_config and the validators
   (
     HB_APP_NAME="${name}" HB_SERVER_NAME="${domain}" HB_APP_PORT="${port}" \
     HB_GIT_URL="${git_url}" HB_BRANCH="${branch}" HB_REDIS="${redis}"
-    export HB_APP_NAME HB_SERVER_NAME HB_APP_PORT HB_GIT_URL HB_BRANCH HB_REDIS
+    # Not exported: these are the manifest's values, so problems name the
+    # manifest's keys; exported ones would read as environment overrides.
     hb_load_config ""
     hb_require_valid_config
   )
 
-  hb_render_template "${HB_HOME}/templates/heisenberg.env.template" "${target}" \
+  local redis_json=false
+  [[ "${redis}" == "on" ]] && redis_json=true
+  hb_render_template "${HB_HOME}/templates/heisenberg.json.template" "${target}" \
     __APP_NAME__ "${name}" __SERVER_NAME__ "${domain}" __APP_PORT__ "${port}" \
-    __GIT_URL__ "$(_init_quote "${git_url}")" __BRANCH__ "${branch}" __REDIS__ "${redis}"
+    __GIT_URL__ "$(_init_json "${git_url}")" __BRANCH__ "$(_init_json "${branch}")" __REDIS__ "${redis_json}"
   hb_info "wrote ${target}"
 
   # Resolve the paths this app will use, from the file just written.
+  # shellcheck disable=SC2034  # cleared so hb_load_config derives them afresh
   HB_APP_NAME="" HB_ROOT="" HB_ENV_FILE="" HB_STATE="" HB_RENDERED=""
   hb_load_config "${target}"
 

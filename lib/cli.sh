@@ -43,7 +43,7 @@ EOF
   cat <<EOF
 
 Global options:
-  --config FILE   use this heisenberg.env (default: \$HB_CONFIG, then ./heisenberg.env)
+  --config FILE   use this manifest (default: \$HB_CONFIG, then ./heisenberg.json)
   --no-color      plain output
   -h, --help      this help;  hb help <command> for one command
   --version       print the version
@@ -96,7 +96,7 @@ hb_main() {
       ;;
     *)
       local found
-      found="$(hb_find_config)" || hb_fail "no heisenberg.env here. Run 'hb init' to create one, or pass --config FILE."
+      found="$(hb_find_config)" || hb_fail "$(hb_no_config_message)"
       hb_load_config "${found}"
       hb_require_valid_config
       ;;

@@ -80,26 +80,17 @@ done
 say "Setting up a stand-in app stack"
 mkdir -p "${T}/src" "${T}/root/state/incidents/pending" "${T}/root/state/failed-releases" "${T}/logs" "${T}/standin"
 cd "${T}/src"
-cat >heisenberg.env <<CONF
-HB_APP_NAME=obstest
-HB_SERVER_NAME=obstest.example.com
-HB_APP_PORT=3000
-HB_READY_MATCH='"status":"UP"'
-HB_ROOT=${T}/root
-HB_LOG_DIR=${T}/logs
-HB_GATEWAY_PORT=18190
-HB_ADMIN_PORT=18191
-HB_TUNNEL_METRICS_PORT=18192
-HB_GRAFANA_PORT=13000
-HB_PROMETHEUS_PORT=19090
-HB_ALERTMANAGER_PORT=19093
-HB_SUBNET=10.231.77.0/24
-HB_REDIS=on
-HB_APP_METRICS_PATH=/metrics
-HB_LOG_RETENTION_DAYS=7
-HB_METRICS_RETENTION_DAYS=7
-HB_METRICS_RETENTION_SIZE=1GB
-HB_OBS_TIMEZONE=Europe/Berlin
+cat >heisenberg.json <<CONF
+{
+  "name": "obstest",
+  "domain": "obstest.example.com",
+  "app": { "port": 3000, "readyMatch": "\\"status\\":\\"UP\\"", "metricsPath": "/metrics" },
+  "paths": { "root": "${T}/root", "logDir": "${T}/logs" },
+  "ports": { "gateway": 18190, "admin": 18191, "tunnelMetrics": 18192, "grafana": 13000, "prometheus": 19090, "alertmanager": 19093 },
+  "network": { "subnet": "10.231.77.0/24" },
+  "redis": { "enabled": true },
+  "observability": { "logRetentionDays": 7, "metricsRetentionDays": 7, "metricsRetentionSize": "1GB", "timezone": "Europe/Berlin" }
+}
 CONF
 ( umask 077; printf 'REDIS_PASSWORD=%s\n' "$(openssl rand -hex 32)" >"${T}/root/app.env" )
 

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/GitCoder052023/Heisenberg/main/schema/heisenberg.schema.json",
+  "name": "__APP_NAME__",
+  "domain": "__SERVER_NAME__",
+  "app": {
+    "port": __APP_PORT__,
+    "healthPath": "/health",
+    "readyPath": "/ready"
+  },
+  "source": {
+    "git": "__GIT_URL__",
+    "branch": "__BRANCH__"
+  },
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "resources": {
+    "cpus": 2,
+    "memory": "1g"
+  },
+  "redis": {
+    "enabled": __REDIS__
+  }
+}

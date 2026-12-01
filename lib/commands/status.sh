@@ -2,7 +2,7 @@
 # hb-summary: What is live, is it healthy, and does it match git
 # hb-config:  required
 # hb-usage:   hb status [--public]
-# hb-help:    Read-only. --public also fetches https://HB_SERVER_NAME + HB_HEALTH_PATH
+# hb-help:    Read-only. --public also fetches https://<domain><app.healthPath>
 # hb-help:    through Cloudflare, end to end.
 
 hb_use state lock compose

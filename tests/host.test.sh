@@ -26,7 +26,7 @@ test_watch_agent_runs_hb_with_this_config_on_the_interval() {
   assert_rc 0
   local p; p="$(cat "${WORK}/LaunchAgents/io.heisenberg.demo.watch.plist")"
   assert_contains "${p}" "<string>${HB_HOME}/bin/hb</string>"
-  assert_contains "${p}" "<string>$(cd "${WORK}" && pwd)/heisenberg.env</string>"
+  assert_contains "${p}" "<string>$(cd "${WORK}" && pwd)/heisenberg.json</string>"
   assert_contains "${p}" "<integer>300</integer>"
 }
 
@@ -204,7 +204,7 @@ test_edge_zone_must_contain_the_hostname() {
   write_config "HB_EDGE=on" "HB_EDGE_ZONE=other.com"
   run "${HB}" config --check
   assert_rc 1
-  assert_contains "${OUT}" "is not in HB_EDGE_ZONE"
+  assert_contains "${OUT}" "is not in edge.zone"
 }
 
 test_verify_reports_docker_down() {

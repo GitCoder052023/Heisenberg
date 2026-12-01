@@ -5,7 +5,7 @@
 # hb-help:    Read-only. The stack is up and ready; the gateway answers the public
 # hb-help:    hostname and closes anything else; nothing is published beyond
 # hb-help:    loopback or reachable from the local network; the tunnel is
-# hb-help:    connected; https://HB_SERVER_NAME answers through Cloudflare; the
+# hb-help:    connected; https://<domain> answers through Cloudflare; the
 # hb-help:    agents are loaded. --local skips the internet checks.
 
 hb_use state compose host

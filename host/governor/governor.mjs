@@ -23,7 +23,7 @@
  *   node governor.mjs --once --dry-run     one measurement, change nothing, print it
  *   node governor.mjs --status             what it last decided
  *
- * Settings (environment; the launchd agent passes them from heisenberg.env):
+ * Settings (environment; the launchd agent passes them from heisenberg.json):
  *   HB_APP_CPUS            ceiling (default 4)      HB_APP_CPUS_MIN   floor (default 1)
  *   HB_APP_MEMORY          memory ceiling (default 2g)
  *   HB_HOST_RESERVE_CPUS   cores kept free for the machine's owner (default 2)

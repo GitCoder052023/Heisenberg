@@ -29,7 +29,7 @@
 #   docker run --label "$HB_JOB_LABEL" --label "$HB_JOB_OWNER_LABEL" ...
 #   docker network create --label "$HB_JOB_LABEL" --label "$HB_JOB_OWNER_LABEL" ...
 #
-# Settings (environment; `hb runners up` sets them from heisenberg.env):
+# Settings (environment; `hb runners up` sets them from heisenberg.json):
 #   HB_JOB_LABEL, HB_JOB_OWNER_LABEL   the two markers, as key=value
 #   HB_GUARD_STATE        production state directory (read-only)
 #   HB_GUARD_REAP         1 = remove what this runner's job left behind. Default:

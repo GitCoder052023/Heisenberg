@@ -51,32 +51,35 @@ git clone -q "${T}/origin.git" "${T}/src" 2>/dev/null
 cp "${ROOT}/examples/hello-node/server.js" "${ROOT}/examples/hello-node/Dockerfile" "${T}/src/"
 cd "${T}/src"
 git checkout -q -b main
-cat >heisenberg.env <<CONF
-HB_APP_NAME=e2e
-HB_SERVER_NAME=api.e2e.example.com
-HB_APP_PORT=3000
-HB_READY_MATCH='"status":"ready"'
-HB_GIT_URL=file://${T}/origin.git
-HB_BRANCH=main
-HB_ROOT=${T}/root
-HB_LOG_DIR=${T}/logs
-HB_GATEWAY_PORT=18090
-HB_ADMIN_PORT=18091
-HB_SUBNET=10.214.0.0/24
-HB_APP_CPUS=1.0
-HB_APP_MEMORY=256m
-HB_APP_COMMAND="node server.js"
-HB_HEALTH_ATTEMPTS=20
-HB_WARMUP_PROBES=5
-HB_WARMUP_SECONDS=20
-HB_SOAK_SECONDS=15
-HB_SOAK_PROBES=2
-HB_SETTLE_SECONDS=0
-HB_SMOKE_CMD='curl -fsS -H "Host: \$HB_SMOKE_HOST" "\$HB_SMOKE_URL/" >/dev/null'
+cat >heisenberg.json <<CONF
+{
+  "name": "e2e",
+  "domain": "api.e2e.example.com",
+  "app": {
+    "port": 3000,
+    "readyMatch": "\\"status\\":\\"ready\\"",
+    "command": "node server.js"
+  },
+  "source": { "git": "file://${T}/origin.git", "branch": "main" },
+  "paths": { "root": "${T}/root", "logDir": "${T}/logs" },
+  "ports": { "gateway": 18090, "admin": 18091 },
+  "network": { "subnet": "10.214.0.0/24" },
+  "resources": { "cpus": 1, "memory": "256m" },
+  "deploy": {
+    "readySeconds": 20, "warmupProbes": 5, "warmupSeconds": 20,
+    "soakSeconds": 15, "soakProbes": 2,
+    "smoke": "curl -fsS -H \\"Host: \$HB_SMOKE_HOST\\" \\"\$HB_SMOKE_URL/\\" >/dev/null"
+  },
+  "autoDeploy": { "settleSeconds": 0 },
+  "envPolicy": {
+    "require": ["NODE_ENV"],
+    "forbid": { "NODE_ENV": "development" },
+    "minLength": { "API_TOKEN": 16 }
+  }
+}
 CONF
 mkdir -p "${T}/root"
 ( umask 077; printf 'NODE_ENV=production\nAPI_TOKEN=abcdefghijklmnop\n' >"${T}/root/app.env" )
-printf 'require NODE_ENV\nforbid NODE_ENV development\nmin-length API_TOKEN 16\n' >"${T}/root/policy.env"
 
 release() {   # version behaviour
   echo "$1" >version

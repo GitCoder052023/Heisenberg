@@ -14,7 +14,7 @@
 # and it is exactly why the guard hooks exist (see ci-runner/README.md).
 #
 # `hb runners build` passes the version, checksum and extra packages from
-# heisenberg.env; the defaults below only matter for a manual build.
+# heisenberg.json; the defaults below only matter for a manual build.
 # ==============================================================================
 FROM debian:bookworm-slim
 

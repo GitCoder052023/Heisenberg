@@ -35,11 +35,8 @@ hb_render_redis() {
 hb_render_guard() {
   mkdir -p "${HB_RENDERED}/guard"
   install -m 644 "${HB_HOME}/stack/guard/hb-guard.sh" "${HB_RENDERED}/guard/hb-guard.sh"
-  if [[ -f "${HB_POLICY_FILE}" ]]; then
-    install -m 644 "${HB_POLICY_FILE}" "${HB_RENDERED}/guard/policy.env"
-  else
-    : >"${HB_RENDERED}/guard/policy.env"
-  fi
+  # The same rule lines the host checks; empty when there is no envPolicy.
+  ( umask 022; printf '%s\n' "${HB_POLICY_RULES}" >"${HB_RENDERED}/guard/policy.env" )
 }
 
 hb_render_compose() {
@@ -49,7 +46,7 @@ hb_render_compose() {
 
   {
     cat <<EOF
-# Rendered by hb from heisenberg.env. Do not edit: rewritten on every deploy.
+# Rendered by hb from heisenberg.json. Do not edit: rewritten on every deploy.
 # The image tag each colour runs comes from the environment at run time
 # (HB_TAG_BLUE / HB_TAG_GREEN), read from state by lib/compose.sh.
 name: $(_hb_yq "${HB_COMPOSE_PROJECT}")

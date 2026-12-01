@@ -278,7 +278,7 @@ test_up_refuses_while_the_module_is_off() {
   _rn "HB_RUNNERS=off"
   run "${HB}" runners up
   assert_rc 1
-  assert_contains "${OUT}" "Set HB_RUNNERS=on"
+  assert_contains "${OUT}" "Set runners.enabled to true"
   assert_eq "0" "$(_runs_called)"
 }
 
@@ -736,15 +736,16 @@ test_runners_on_needs_a_github_repository() {
   write_config "HB_RUNNERS=on" "HB_GIT_URL=https://gitlab.com/acme/shop.git"
   run "${HB}" config --check
   assert_rc 1
-  assert_contains "${OUT}" "HB_RUNNERS=on needs a GitHub repository"
+  assert_contains "${OUT}" "runners.enabled needs a GitHub repository"
 }
 
 test_runner_settings_are_validated() {
-  write_config "HB_RUNNERS=yes" "HB_RUNNERS_COUNT=9" "HB_RUNNERS_IDLE_MINUTES=0" "HB_RUNNERS_MEMORY=lots" \
-    "HB_RUNNERS_CPUS=four" "HB_RUNNERS_BUILD_CACHE=8" "HB_RUNNERS_LABELS='self-hosted, linux'" \
-    "HB_RUNNERS_SHA256_LINUX=abc" "HB_RUNNERS_VERSION=latest" "HB_RUNNERS_PACKAGES='curl;rm'" \
-    "HB_RUNNERS_NAME='my mac'" "HB_RUNNERS_MIN_FREE_GB=-1"
-  run "${HB}" config --check
+  # As overrides, so the format checks run on values the manifest's types let through.
+  write_config
+  run env "HB_RUNNERS=yes" "HB_RUNNERS_COUNT=9" "HB_RUNNERS_IDLE_MINUTES=0" "HB_RUNNERS_MEMORY=lots" \
+    "HB_RUNNERS_CPUS=four" "HB_RUNNERS_BUILD_CACHE=8" "HB_RUNNERS_LABELS=self-hosted, linux" \
+    "HB_RUNNERS_SHA256_LINUX=abc" "HB_RUNNERS_VERSION=latest" "HB_RUNNERS_PACKAGES=curl;rm" \
+    "HB_RUNNERS_NAME=my mac" "HB_RUNNERS_MIN_FREE_GB=-1" "${HB}" config --check
   assert_rc 1
   local e
   for e in "HB_RUNNERS='yes'" "HB_RUNNERS_COUNT='9'" "HB_RUNNERS_IDLE_MINUTES='0'" "HB_RUNNERS_MEMORY='lots'" \
@@ -758,7 +759,7 @@ test_macos_runner_needs_the_module_on() {
   write_config "HB_RUNNERS_MACOS=on"
   run "${HB}" config --check
   assert_rc 1
-  assert_contains "${OUT}" "HB_RUNNERS_MACOS=on needs HB_RUNNERS=on"
+  assert_contains "${OUT}" "runners.macos.enabled needs runners.enabled"
 }
 
 test_runners_command_is_listed() {

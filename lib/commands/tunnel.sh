@@ -2,8 +2,8 @@
 # hb-summary: Connect HB_SERVER_NAME to this Mac through a Cloudflare Tunnel
 # hb-config:  required
 # hb-usage:   hb tunnel setup | status | run
-# hb-help:    setup   create (or reuse) the tunnel HB_TUNNEL_NAME, write its
-# hb-help:            config, and point HB_SERVER_NAME's DNS at it. Needs a one-time
+# hb-help:    setup   create (or reuse) the tunnel tunnel.name, write its
+# hb-help:            config, and point the domain's DNS at it. Needs a one-time
 # hb-help:            `cloudflared tunnel login` first, which opens a browser to pick
 # hb-help:            the domain. Then run `hb agents install` to keep it running.
 # hb-help:    status  connections registered with Cloudflare right now

@@ -9,7 +9,7 @@
 # hb-help:    status   what the Worker currently believes (live or paused)
 # hb-help:
 # hb-help:    Deploying is yours to run (npx wrangler deploy): it publishes to your
-# hb-help:    Cloudflare account. Then set HB_EDGE=on so hb pause/resume notify it.
+# hb-help:    Cloudflare account. Then set edge.enabled to true so hb pause/resume notify it.
 
 hb_use edge
 
@@ -35,7 +35,7 @@ _edge_init() {
 }
 
 _edge_render() {
-  [[ -n "${HB_EDGE_ZONE}" ]] || hb_fail "set HB_EDGE_ZONE (the Cloudflare zone of ${HB_SERVER_NAME}) in heisenberg.env"
+  [[ -n "${HB_EDGE_ZONE}" ]] || hb_fail "set edge.zone (the Cloudflare zone of ${HB_SERVER_NAME}) in heisenberg.json"
   local out="${HB_ROOT}/edge"
   mkdir -p "${out}"
   cp "${HB_HOME}/edge/worker.js" "${out}/worker.js"
@@ -45,10 +45,10 @@ _edge_render() {
     __CHECK_MINUTES__ "${HB_EDGE_CHECK_MINUTES}"
   hb_step "Worker project written to ${out}"
   hb_hint "cd ${out}"
-  [[ -n "${HB_EDGE_KV_ID:-}" ]] || hb_hint "npx wrangler kv namespace create HB_KV    # put the id in HB_EDGE_KV_ID, then hb edge render again"
+  [[ -n "${HB_EDGE_KV_ID:-}" ]] || hb_hint "npx wrangler kv namespace create HB_KV    # put the id in edge.kvNamespace, then hb edge render again"
   hb_hint "npx wrangler secret put HB_EDGE_TOKEN      # the value from ${HB_EDGE_ENV}"
   hb_hint "npx wrangler secret put TELEGRAM_BOT_TOKEN # optional: uptime alerts"
   hb_hint "npx wrangler secret put TELEGRAM_CHAT_ID   # optional"
   hb_hint "npx wrangler deploy"
-  hb_hint "then set HB_EDGE=on in heisenberg.env"
+  hb_hint "then set edge.enabled to true in heisenberg.json"
 }

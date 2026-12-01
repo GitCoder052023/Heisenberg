@@ -3,7 +3,7 @@
 # hb-config:  required
 # hb-usage:   hb agents install [tunnel|watch|governor ...] | uninstall [...] | status
 # hb-help:    tunnel    keeps cloudflared connected; restarted on any exit
-# hb-help:    watch     runs `hb watch` every HB_WATCH_INTERVAL seconds (auto-deploy)
+# hb-help:    watch     runs `hb watch` every autoDeploy.intervalSeconds (auto-deploy)
 # hb-help:    governor  shares the CPU with whoever is using the Mac (needs node)
 # hb-help:
 # hb-help:    Without names, install/uninstall all three. They are user agents

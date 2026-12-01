@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/GitCoder052023/Heisenberg/main/schema/heisenberg.schema.json",
+  "name": "hello-node",
+  "domain": "api.example.com",
+  "app": {
+    "port": 3000,
+    "healthPath": "/health",
+    "readyPath": "/ready",
+    "readyMatch": "\"status\":\"ready\"",
+    "command": "node server.js"
+  },
+  "source": {
+    "git": "https://github.com/you/hello-node.git",
+    "branch": "main"
+  },
+  "resources": {
+    "cpus": 1,
+    "memory": "256m"
+  },
+  "deploy": {
+    "smoke": "curl -fsS -H \"Host: $HB_SMOKE_HOST\" \"$HB_SMOKE_URL/\" >/dev/null"
+  },
+  "envPolicy": {
+    "require": ["NODE_ENV"],
+    "forbid": { "NODE_ENV": "development" }
+  }
+}

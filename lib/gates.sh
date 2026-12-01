@@ -7,7 +7,7 @@ hb_use state compose probe
 HB_SMOKE_URL="http://127.0.0.1:${HB_GATEWAY_PORT}"
 
 # Through the gateway with the public Host header: exactly what the tunnel
-# forwards. Always checks the public health route; then HB_SMOKE_CMD if set.
+# forwards. Always checks the public health route; then deploy.smoke if set.
 hb_run_smoke() {
   local rc=0 code
   SMOKE_OUTPUT=""
@@ -23,7 +23,7 @@ hb_run_smoke() {
     local out
     out="$(HB_SMOKE_URL="${HB_SMOKE_URL}" HB_SMOKE_HOST="${HB_SERVER_NAME}" \
       /bin/bash -c "${HB_SMOKE_CMD}" 2>&1)" || rc=$?
-    SMOKE_OUTPUT+=$'\n'"HB_SMOKE_CMD: $([[ ${rc} -eq 0 ]] && echo passed || echo "failed (exit ${rc})")"
+    SMOKE_OUTPUT+=$'\n'"deploy.smoke: $([[ ${rc} -eq 0 ]] && echo passed || echo "failed (exit ${rc})")"
     [[ -z "${out}" ]] || SMOKE_OUTPUT+=$'\n'"${out}"
   fi
   return "${rc}"

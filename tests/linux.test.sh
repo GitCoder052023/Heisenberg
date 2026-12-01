@@ -54,7 +54,11 @@ _systemd_verify() {   # user|system unit-file...
   mkdir -p "${WORK}/run" && chmod 700 "${WORK}/run"
   run env XDG_RUNTIME_DIR="${WORK}/run" systemd-analyze "${scope}" verify "$@"
   assert_rc 0
-  assert_eq "" "${OUT}" "systemd-analyze found a problem in a rendered unit"
+  # verify also loads the machine's own units and reports on them (Ubuntu's
+  # xfs_scrub slice, say); only what it says about ours counts.
+  local f ours=""
+  for f in "$@"; do ours+="$(grep -F "$(basename "${f}")" <<<"${OUT}" || true)"; done
+  assert_eq "" "${ours}" "systemd-analyze found a problem in a rendered unit"
 }
 
 test_linux_agents_install_renders_user_units_and_enables_them() {

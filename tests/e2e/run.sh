@@ -56,6 +56,9 @@ git clone -q "${T}/origin.git" "${T}/src" 2>/dev/null
 cp "${ROOT}/examples/hello-node/server.js" "${ROOT}/examples/hello-node/Dockerfile" "${T}/src/"
 cd "${T}/src"
 git checkout -q -b main
+# The throwaway repository's own identity: a fresh CI machine has none.
+git config user.name "hb e2e"
+git config user.email "e2e@example.invalid"
 cat >heisenberg.json <<CONF
 {
   "name": "e2e",

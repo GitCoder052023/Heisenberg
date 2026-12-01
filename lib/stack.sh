@@ -22,12 +22,15 @@ hb_render_redis() {
   password="$(hb_env_get "${HB_ENV_FILE}" REDIS_PASSWORD || true)"
   [[ "${password}" =~ ^[A-Fa-f0-9]{32,}$ ]] || \
     hb_fail "HB_REDIS=on needs REDIS_PASSWORD (32+ hex characters) in ${HB_ENV_FILE}. Generate one: openssl rand -hex 32"
-  (
-    umask 077
-    hb_render_template "${HB_HOME}/stack/redis/redis.conf.template" "${HB_RENDERED}/redis.conf" \
-      __MAX_MEMORY__ "${HB_REDIS_MAX_MEMORY}" __EVICTION__ "${HB_REDIS_EVICTION}" __PASSWORD__ "${password}"
-  )
-  chmod 600 "${HB_RENDERED}/redis.conf"
+  # Readable by the container's redis user (uid 999): on Linux a bind-mounted
+  # file keeps its host owner and mode, and the container drops every
+  # capability, so a 600 file of ours is unreadable to it. No secret in it.
+  hb_render_template "${HB_HOME}/stack/redis/redis.conf.template" "${HB_RENDERED}/redis.conf" \
+    __MAX_MEMORY__ "${HB_REDIS_MAX_MEMORY}" __EVICTION__ "${HB_REDIS_EVICTION}"
+  chmod 644 "${HB_RENDERED}/redis.conf"
+  # The password: read by compose on the host (env_file), never mounted.
+  ( umask 077; printf 'REDIS_PASSWORD=%s\n' "${password}" >"${HB_RENDERED}/redis.env" )
+  chmod 600 "${HB_RENDERED}/redis.env"
 }
 
 # The in-container half of the env policy. Installed only when HB_APP_COMMAND
@@ -179,7 +182,15 @@ EOF
 
   redis:
     image: $(_hb_yq "${HB_REDIS_IMAGE}")
-    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    # The full config, password included, goes to the container's own tmpfs
+    # (mode 600, its redis user), and redis runs on that: the password is
+    # never on a command line, which every local user could read with ps.
+    env_file:
+      - $(_hb_yq "${HB_RENDERED}/redis.env")
+    command:
+      - sh
+      - -c
+      - 'umask 077 && { cat /usr/local/etc/redis/redis.conf; printf "requirepass %s\\n" "\$\$REDIS_PASSWORD"; } >/tmp/redis.conf && unset REDIS_PASSWORD && exec redis-server /tmp/redis.conf'
     restart: unless-stopped
     init: true
     volumes:
@@ -199,7 +210,7 @@ EOF
     cpus: 1.0
     pids_limit: 128
     healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=\"\$\$(sed -n 's/^requirepass //p' /usr/local/etc/redis/redis.conf)\" redis-cli ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"\$\$(sed -n 's/^requirepass //p' /tmp/redis.conf)\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 5

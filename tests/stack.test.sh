@@ -76,11 +76,19 @@ test_redis_is_internal_only_and_passworded() {
   assert_not_contains "${redis}" "- edge"
   assert_not_contains "${redis}" "ports:"
   assert_contains "${COMPOSE}" "condition: service_healthy"
-  local conf="${HOME}/.heisenberg/demo/config/redis.conf"
-  assert_eq "600" "$(file_mode "${conf}")"
-  assert_contains "$(cat "${conf}")" "requirepass abab"
+  local conf="${HOME}/.heisenberg/demo/config/redis.conf" env="${HOME}/.heisenberg/demo/config/redis.env"
   assert_contains "$(cat "${conf}")" "maxmemory-policy allkeys-lru"
   assert_contains "$(cat "${conf}")" 'rename-command CONFIG ""'
+  # The mounted config is readable by the container's redis user and holds no
+  # secret; the password is in a 600 file only compose reads, on the host.
+  assert_eq "644" "$(file_mode "${conf}")"
+  assert_not_contains "$(cat "${conf}")" "abab"
+  assert_eq "600" "$(file_mode "${env}")"
+  assert_eq "REDIS_PASSWORD=$(printf 'ab%.0s' {1..20})" "$(cat "${env}")"
+  assert_contains "${redis}" "${env}"
+  assert_not_contains "${COMPOSE}" "abab"
+  assert_not_contains "${redis}" "${env}:" "redis.env is read by compose, never mounted"
+  assert_contains "${redis}" 'exec redis-server /tmp/redis.conf'
 }
 
 test_internal_network_has_no_route_out() {

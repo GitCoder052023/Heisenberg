@@ -24,7 +24,11 @@ maxmemory __MAX_MEMORY__
 # allkeys-lru for a pure cache.
 maxmemory-policy __EVICTION__
 
-requirepass __PASSWORD__
+# The password is not in this file. It comes from redis.env, which only
+# compose reads on the host (mode 600), and the container adds it to a private
+# copy of this file in its tmpfs at start. That keeps this file readable by
+# the container's redis user on Linux, where a bind-mounted file keeps its host
+# owner and mode, without putting the secret on a command line.
 
 # Commands an app never needs in production and an attacker always wants.
 rename-command FLUSHALL ""

@@ -108,7 +108,7 @@ echo "# report" >"${T}/root/state/incidents/20261201T000000Z-health-0123456789ab
 echo "[2026-12-01T00:00:00Z] up to date (abc123def456)" >"${T}/logs/watch.log"
 echo "[2026-12-01T00:00:01Z] deploying abc123def456" >>"${T}/logs/watch.log"
 
-"${HB}" render >/dev/null
+"${HB}" render >"${T}/render.log" 2>&1 || { echo "hb render failed:"; cat "${T}/render.log"; exit 1; }
 
 # The fake app: nginx for readiness, health, metrics and a 500, plus a loop
 # that writes JSON lines (pino's numeric levels), plain-text lines, and one
@@ -154,7 +154,9 @@ services:
     volumes:
       - "${T}/standin:/standin:ro"
 YML
-app_compose up -d app-blue redis nginx >/dev/null 2>&1
+if ! app_compose up -d app-blue redis nginx >"${T}/standin-up.log" 2>&1; then
+  echo "starting the stand-in stack failed:"; cat "${T}/standin-up.log"; exit 1
+fi
 code() { curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$@" 2>/dev/null || echo 000; }
 eventually "the stand-in app is ready behind the real gateway" 60 \
   bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18191/ready)\" = 200 ]"

@@ -15,6 +15,6 @@ not happen to you.
 | Every deploy refused to start for days | a deploy killed mid-way left its lock behind | a lock whose holder is dead is taken over |
 | An already-passed commit was refused as "CI pending" | a newer run of the same check was cancelled, hiding the earlier pass | cancelled and skipped runs are ignored when reading CI |
 | A "clean" soak meant nothing | no traffic at night; "no errors" was trivially true | the soak sends synthetic smoke traffic across its window |
-| Every visitor shared one rate limit | nginx trusted a different subnet than the one Docker used | both come from `HB_SUBNET` |
+| Every visitor shared one rate limit | nginx trusted a different subnet than the one Docker used | both come from `network.subnet` |
 | A release went live with development settings | the dev env file was copied to production | the env policy runs on the host and again inside the container |
 | Monitoring did not alert during an outage | it ran on the same machine, which was the thing that was down | the edge Worker checks from outside |

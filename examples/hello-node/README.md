@@ -1,12 +1,12 @@
 # hello-node
 
 The smallest app Heisenberg can host: one Node file with `/health` and
-`/ready`, a Dockerfile and a `heisenberg.env`.
+`/ready`, a Dockerfile and a `heisenberg.json`.
 
 ```bash
 cp -r examples/hello-node ~/hello-node && cd ~/hello-node
 git init && git add -A && git commit -m init   # then push it somewhere
-hb init --force          # or edit heisenberg.env by hand
+hb init --force          # or edit heisenberg.json by hand
 hb doctor
 hb deploy
 ```

@@ -25,7 +25,8 @@ hb init
 It asks for a name, the public hostname, the repository production deploys
 from, the branch and the port, and writes:
 
-- `heisenberg.env`: the settings. Commit it.
+- `heisenberg.json`: the manifest, everything about how the app is hosted.
+  Commit it. [docs/manifest.md](manifest.md) explains every part.
 - `~/.heisenberg/<app>/app.env`: the app's secrets, mode 600. Never commit it.
 
 Put the app's environment variables in that secrets file:
@@ -34,9 +35,19 @@ Put the app's environment variables in that secrets file:
 $EDITOR ~/.heisenberg/<app>/app.env
 ```
 
-Optionally add a policy so production can never start with development
-settings (copy [templates/policy.env.example](../templates/policy.env.example)
-to `~/.heisenberg/<app>/policy.env`), then check:
+Optionally add a policy to `heisenberg.json` so production can never start
+with development settings:
+
+```json
+"envPolicy": {
+  "require": ["NODE_ENV", "DATABASE_URL"],
+  "forbid": { "NODE_ENV": "development" },
+  "forbidMatch": { "DATABASE_URL": "(localhost|127\\.0\\.0\\.1)" },
+  "minLength": { "SESSION_SECRET": 32 }
+}
+```
+
+then check:
 
 ```bash
 hb policy
@@ -51,10 +62,10 @@ hb doctor
 Fix anything marked `FAIL`. The usual ones:
 
 - **Docker VM memory.** A deploy briefly runs two copies of your app, so
-  Docker needs twice `HB_APP_MEMORY` plus some headroom: Docker Desktop >
+  Docker needs twice `resources.memory` plus some headroom: Docker Desktop >
   Settings > Resources.
 - **Disk.** `docker system df` shows what can be reclaimed.
-- **Port in use.** Change `HB_GATEWAY_PORT` / `HB_ADMIN_PORT`.
+- **Port in use.** Change `ports.gateway` / `ports.admin`.
 
 ## 3. First deploy
 
@@ -91,13 +102,20 @@ hb verify           # the whole path, from the internet to the app
 
 ## 5. Gate deploys on CI (recommended)
 
-In `heisenberg.env`:
+In `heisenberg.json`:
 
-```bash
-HB_CI_GATE=required
-HB_CI_CHECK_NAME="test"          # the name of the GitHub check that must pass
-HB_INCIDENTS=github              # file failed releases as GitHub issues
+```json
+"ci": {
+  "required": true,
+  "check": "test"
+},
+"incidents": {
+  "github": true
+}
 ```
+
+`check` is the name of the GitHub check that must pass; `incidents.github`
+files failed releases as GitHub issues.
 
 and sign `gh` in: `gh auth login`. From now on a push to your branch is
 deployed only after that check passes on the exact commit.

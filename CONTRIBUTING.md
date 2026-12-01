@@ -30,8 +30,10 @@ removes everything it created when it finishes.
 | --- | --- |
 | `bin/hb` | Entry point. Resolves the install directory, loads `core`, `config`, `cli` |
 | `lib/core.sh` | Output, the `hb_use` module loader, templates, small utilities |
-| `lib/defaults.env` | **Every setting, its default and why.** The reference |
-| `lib/config.sh` | Loading (env > heisenberg.env > defaults) and validation |
+| `schema/heisenberg.schema.json` | **The manifest's reference**: every key, its type, default and meaning, and the `HB_*` variable it sets |
+| `lib/manifest.js` | Reads `heisenberg.json` against the schema (macOS's built-in JavaScript; node for its unit tests) |
+| `lib/defaults.env` | Every setting's default, and why |
+| `lib/config.sh` | Loading (env > heisenberg.json > defaults) and validation |
 | `lib/cli.sh` | The dispatcher; commands are discovered from `lib/commands/` |
 | `lib/commands/<name>.sh` | One file per command, with a header the dispatcher reads |
 | `lib/*.sh` | One module per concern (`state`, `lock`, `compose`, `gateway`, `probe`, `gates`, ...) |
@@ -42,7 +44,9 @@ removes everything it created when it finishes.
 
 1. **Runs on a stock Mac.** Bash 3.2 and BSD userland: no associative arrays,
    no `mapfile`, no `${var,,}`; expand possibly-empty arrays as
-   `${a[@]+"${a[@]}"}`. Node is used only by the governor.
+   `${a[@]+"${a[@]}"}`. JavaScript runs only where macOS ships it
+   (`osascript -l JavaScript`, for the manifest) or where node is optional
+   (the governor).
 2. **One module, one concern.** A module declares what it needs with
    `hb_use`; commands never `source` libraries directly. Tests enforce this.
 3. **Comments say why.** Most of them record a failure that already happened.
@@ -57,6 +61,17 @@ removes everything it created when it finishes.
 7. **Tests with every change.** New behaviour gets a test; a bug fix gets the
    test that would have caught it. No sleeps to paper over races: wait for an
    observable state instead.
+
+## Adding a setting
+
+1. Give it a default in `lib/defaults.env` (`HB_NAME="${HB_NAME:-default}"`).
+2. Add its key to `schema/heisenberg.schema.json`, with a `description`, the
+   same `default`, and `"x-hb-env": "HB_NAME"`. Booleans that are not on/off
+   set `x-hb-true` / `x-hb-false`; lists set `x-hb-join`.
+3. Check its format in `hb_validate_config` (`lib/config.sh`).
+
+`tests/config.test.sh` fails if the schema and `defaults.env` disagree on the
+settings or their defaults.
 
 ## Adding a command
 

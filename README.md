@@ -10,7 +10,7 @@ deploys gated on CI, monitoring and alerts. When you outgrow the Mac, the same
 deploy model moves with you to a server.
 
 ```bash
-hb init          # describe your app in heisenberg.env
+hb init          # describe your app in heisenberg.json
 hb doctor        # is this Mac ready?
 hb tunnel setup  # api.example.com -> this Mac, no open ports
 hb deploy        # build, prove, cut over, watch, or roll back
@@ -41,8 +41,8 @@ hb deploy        # build, prove, cut over, watch, or roll back
 - **Locked-down containers.** Read-only root filesystems, all capabilities
   dropped, no privilege escalation, CPU, memory and process caps, a private
   network for Redis.
-- **An env policy** (`require NODE_ENV`, `forbid-match DATABASE_URL localhost`,
-  ...) checked before every deploy and again inside the container at every
+- **An env policy** (`NODE_ENV` required and never `development`,
+  `DATABASE_URL` never `localhost`, ...) checked before every deploy and again inside the container at every
   start, so production never boots with development settings.
 - **Shares the Mac politely.** A resource governor gives the backend whatever
   CPU the person at the keyboard isn't using.
@@ -82,7 +82,7 @@ To update: `git -C ~/.local/heisenberg pull`.
 In your app's repository:
 
 ```bash
-hb init                       # writes heisenberg.env, and ~/.heisenberg/<app>/app.env for secrets
+hb init                       # writes heisenberg.json, and ~/.heisenberg/<app>/app.env for secrets
 $EDITOR ~/.heisenberg/<app>/app.env
 hb doctor                     # fix anything it marks FAIL
 hb deploy                     # the first deploy builds and starts everything
@@ -99,7 +99,7 @@ The full walkthrough is in [docs/quickstart.md](docs/quickstart.md), and
 
 Heisenberg hosts any HTTP backend packaged as a Docker image that:
 
-1. listens on one port inside the container (`HB_APP_PORT`);
+1. listens on one port inside the container (`app.port`);
 2. answers `GET /health` while the process is up, and `GET /ready` with 2xx
    once it can serve (database reachable and so on);
 3. takes its configuration from environment variables;
@@ -135,9 +135,9 @@ explained in [docs/deploys.md](docs/deploys.md).
 
 | | |
 | --- | --- |
-| `hb init` | Create `heisenberg.env` and the secrets file |
+| `hb init` | Create `heisenberg.json` and the secrets file |
 | `hb doctor` | Check the Mac: Docker and its VM size, disk, tools, ports, power, tunnel |
-| `hb config` | Show or `--check` the resolved settings |
+| `hb config` | Show, `--check` or `--migrate` the settings |
 | `hb policy` | Check the secrets file against its env policy |
 | `hb render` | Render the stack's config and `--check` it with real nginx and compose |
 | `hb deploy` | Ship a commit through every gate, or roll back on failure |
@@ -159,12 +159,35 @@ explained in [docs/deploys.md](docs/deploys.md).
 
 ## Configuration
 
-One file, `heisenberg.env`, in your repository: plain `KEY=value` lines and
-safe to commit. Secrets live outside any repository, in
-`~/.heisenberg/<app>/app.env` (mode 600). Every setting, its default and the
-reason for it is in [lib/defaults.env](lib/defaults.env); `hb config` prints
-what is in effect. Environment variables override the file, so
-`HB_SOAK_SECONDS=10 hb deploy` works for one run.
+One file, `heisenberg.json`, in your repository: the app's manifest, safe to
+commit. Secrets live outside any repository, in `~/.heisenberg/<app>/app.env`
+(mode 600).
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/GitCoder052023/Heisenberg/main/schema/heisenberg.schema.json",
+  "name": "shop",
+  "domain": "api.shop.example",
+  "app": { "port": 3000, "command": "node server.js" },
+  "source": { "git": "https://github.com/acme/shop.git", "branch": "main" },
+  "resources": { "cpus": 2, "memory": "1g" },
+  "ci": { "required": true, "check": "test" },
+  "envPolicy": {
+    "require": ["NODE_ENV", "DATABASE_URL"],
+    "forbid": { "NODE_ENV": "development" }
+  }
+}
+```
+
+Anything left out takes its default. The `$schema` line gives your editor
+completion and a description of every key; the same schema checks the file
+before every command, so a typo is an error that names the nearest real key,
+never a setting silently ignored. [docs/manifest.md](docs/manifest.md) is the
+guide, and `hb config` prints what is in effect.
+
+Every key also has an environment variable that overrides it for one run:
+`HB_SOAK_SECONDS=10 hb deploy`. Coming from 0.1's `heisenberg.env`?
+`hb config --migrate` converts it.
 
 ## Security
 

@@ -2,13 +2,12 @@
 
 `hb runners` runs self-hosted GitHub Actions runners on this Mac for your app's
 repository. They start only while GitHub has a run queued or in progress, stop
-`HB_RUNNERS_IDLE_MINUTES` after the last one, and never run unattended. Your CI
+`runners.idleMinutes` after the last one, and never run unattended. Your CI
 then costs nothing and builds on the same machine that builds production's
 image, so a deploy can ship the exact image CI tested.
 
-```bash
-# heisenberg.env
-HB_RUNNERS=on
+```json
+"runners": { "enabled": true }
 ```
 
 ```yaml

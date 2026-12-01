@@ -16,7 +16,7 @@ Two invariants hold everything up:
 | 2 | Cloudflare | TLS ends, WAF and DDoS protection apply, `CF-Connecting-IP` is set (and any client copy stripped) |
 | 3 | Edge Worker (optional) | Passes the request on, or answers 503 when the Mac is paused or unreachable |
 | 4 | Tunnel | Down the existing outbound connection to `cloudflared` on the Mac |
-| 5 | `cloudflared` | To `http://127.0.0.1:${HB_GATEWAY_PORT}`, keeping the original `Host` |
+| 5 | `cloudflared` | To `http://127.0.0.1:<ports.gateway>`, keeping the original `Host` |
 | 6 | nginx | Unknown `Host`: connection closed (444). Real client IP taken from `CF-Connecting-IP`, trusted only from the compose subnet and loopback |
 | 7 | nginx | Method allow-list, scanner paths and dotfiles dropped, blocked prefixes 404, rate limit, body cap |
 | 8 | nginx | Proxies to the live colour, re-setting `X-Forwarded-For` to the one real address |

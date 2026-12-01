@@ -19,13 +19,13 @@ the pf latch filters by port rather than by application.
 
 - The real client address comes from `CF-Connecting-IP`, believed only from the
   compose subnet and loopback. If the subnet and nginx's trust list disagreed,
-  every visitor would share one rate-limit bucket; both come from `HB_SUBNET`.
+  every visitor would share one rate-limit bucket; both come from `network.subnet`.
 - `X-Forwarded-For` is replaced, never appended to, so the app sees exactly one
   address and clients cannot forge one.
 - Rate limits per client IP, with a stricter class for webhook paths; connection
   limits; slow-client timeouts; body cap.
-- Methods outside `HB_ALLOWED_METHODS` get 405. Dotfiles, scanner paths and
-  `HB_BLOCKED_PREFIXES` never reach the app.
+- Methods outside `gateway.methods` get 405. Dotfiles, scanner paths and
+  `gateway.blockedPrefixes` never reach the app.
 - Readiness and metrics are answered on the admin port only, which is
   loopback-published and restricted to the compose subnet.
 - Security headers on every response, including errors.
@@ -42,7 +42,8 @@ away. Gateway and Redis images are pinned by digest.
 
 - The app's secrets live in `~/.heisenberg/<app>/app.env`, mode 600, outside any
   repository. `hb doctor` and every deploy refuse looser permissions.
-- `heisenberg.env` holds no secrets and is safe to commit.
+- `heisenberg.json` holds no secrets and is safe to commit; it is checked
+  against a schema, and unknown keys are refused rather than ignored.
 - The env policy reports variable names, never values; so does the in-container
   guard.
 - Incident reports pass logs through a redactor (bearer tokens, JWTs, API key

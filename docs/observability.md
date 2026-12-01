@@ -20,13 +20,13 @@ Grafana is at <http://127.0.0.1:3000> (from another device:
 
 | Area | Examples of alerts |
 | --- | --- |
-| Availability | the public endpoint, origin readiness, the tunnel, TLS expiry, any extra `HB_OBS_PROBE_URLS` |
+| Availability | the public endpoint, origin readiness, the tunnel, TLS expiry, any extra `observability.probeUrls` |
 | Containers | an app container missing, restarting, crash-looping, OOM-killed or near its memory limit |
-| Logs | gateway 5xx, app error lines (JSON levels or plain text), lines matching `HB_CRASH_PATTERN` |
+| Logs | gateway 5xx, app error lines (JSON levels or plain text), lines matching `app.crashPattern` |
 | Host | both disks filling up |
 | Deploys | a failed release, incident reports waiting to reach GitHub, planned downtime (which mutes the alerts that would follow from it) |
-| Redis | when `HB_REDIS=on` |
-| Your app | its own Prometheus endpoint, when `HB_APP_METRICS_PATH` is set |
+| Redis | when `redis.enabled` |
+| Your app | its own Prometheus endpoint, when `app.metricsPath` is set |
 
 Dashboards: overview, probes, gateway, containers, logs, host, app, Redis.
 
@@ -48,8 +48,8 @@ throwaway containers with no network.
 
 ## Retention
 
-Logs: `HB_LOG_RETENTION_DAYS` (30). Metrics: `HB_METRICS_RETENTION_DAYS` (30) or
-`HB_METRICS_RETENTION_SIZE` (8GB), whichever comes first. `hb obs down` keeps
+Logs: `observability.logRetentionDays` (30). Metrics: `observability.metricsRetentionDays` (30) or
+`observability.metricsRetentionSize` (8GB), whichever comes first. `hb obs down` keeps
 the data volumes; never `docker compose down -v` this project.
 
 ## Its limit

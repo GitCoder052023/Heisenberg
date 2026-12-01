@@ -1,24 +1,29 @@
 # CI runners on demand (optional module)
 
 GitHub Actions self-hosted runners on the Mac that serves production, for the
-app's own repository (`HB_GITHUB_REPO`). They exist only while GitHub has a run
+app's own repository (`source.githubRepo`). They exist only while GitHub has a run
 queued or in progress, so CI costs nothing, builds on the same arm64 machine
 that builds the production image, and never runs unattended.
 
-Off by default. Turn it on in `heisenberg.env`:
+Off by default. Turn it on in `heisenberg.json`:
 
-```bash
-HB_RUNNERS=on
-# HB_RUNNERS_COUNT=2         Linux runners, side by side
-# HB_RUNNERS_MACOS=on        plus a native macOS runner (hb runners macos install)
+```json
+"runners": {
+  "enabled": true,
+  "count": 2,
+  "macos": { "enabled": false }
+}
 ```
+
+`count` is how many Linux runners take jobs side by side; `macos.enabled` adds
+a native macOS runner (install it once with `hb runners macos install`).
 
 and send jobs to them:
 
 ```yaml
 jobs:
   test:
-    runs-on: [self-hosted, linux, arm64, hb-<app>]     # HB_RUNNERS_LABELS
+    runs-on: [self-hosted, linux, arm64, hb-<app>]     # runners.labels
 ```
 
 `gh` must be signed in (`gh auth login`) as an admin of the repository: it mints
@@ -38,15 +43,15 @@ hb runners macos install | uninstall | status
 
 ## On demand, never left running
 
-`hb watch` (the launchd agent, every `HB_WATCH_INTERVAL`) calls `autoscale`
+`hb watch` (the launchd agent, every `autoDeploy.intervalSeconds`) calls `autoscale`
 first, also while auto-deploy is paused or the Mac is offline:
 
 | GitHub says | autoscale does |
 | --- | --- |
-| a run is queued or in progress, fewer than `HB_RUNNERS_COUNT` up | starts the missing runners (and the macOS runner) |
-| nothing queued or running, runners up | marks them idle; after `HB_RUNNERS_IDLE_MINUTES` still idle, and none of ours mid-job, stops them all |
+| a run is queued or in progress, fewer than `runners.count` up | starts the missing runners (and the macOS runner) |
+| nothing queued or running, runners up | marks them idle; after `runners.idleMinutes` still idle, and none of ours mid-job, stops them all |
 | nothing answers | changes nothing |
-| (`HB_RUNNERS=off`) | stops any runner still up |
+| (`runners.enabled` false) | stops any runner still up |
 
 Queued runs are counted from the newest runs, unfiltered: GitHub's own
 `?status=queued` filter has been seen to lag, answering 0 for a run the same API
@@ -59,10 +64,10 @@ a reboot would only try to re-register with an expired token.
 
 ## What keeps CI off production's toes
 
-**Caps.** Each Linux runner is capped at `HB_RUNNERS_MEMORY` (swap pinned to the
+**Caps.** Each Linux runner is capped at `runners.memory` (swap pinned to the
 same value, so a job that wants more is killed instead of swapping the Mac to a
-halt) and `HB_RUNNERS_CPUS`. Size them so `COUNT x MEMORY` plus twice
-`HB_APP_MEMORY` (a deploy runs two copies) fits in Docker's VM. Containers a job
+halt) and `runners.cpus`. Size them so `COUNT x MEMORY` plus twice
+`resources.memory` (a deploy runs two copies) fits in Docker's VM. Containers a job
 boots through the socket run beside the runner and need caps of their own.
 
 **Guards a workflow cannot skip.** The checks are runner hooks
@@ -74,8 +79,8 @@ cancelled job still gets its cleanup.
 
 | Condition | What happens | Why |
 | --- | --- | --- |
-| Under `HB_RUNNERS_MIN_FREE_GB` free | refused | A build that fills the disk takes production with it. `df` runs on the read-only bind mount of `$HB_STATE`, so it measures the Mac, not the container |
-| `$HB_STATE/deploy.lock` held | **waits** up to `HB_RUNNERS_LOCK_WAIT_SECONDS`, then refused with the holder's pid | A deploy competes for the same daemon and disk, and usually finishes in minutes. Refusing at once failed the second of two concurrent releases for no reason of its own |
+| Under `runners.minFreeGb` free | refused | A build that fills the disk takes production with it. `df` runs on the read-only bind mount of `$HB_STATE`, so it measures the Mac, not the container |
+| `$HB_STATE/deploy.lock` held | **waits** up to `runners.lockWaitSeconds`, then refused with the holder's pid | A deploy competes for the same daemon and disk, and usually finishes in minutes. Refusing at once failed the second of two concurrent releases for no reason of its own |
 | Production not ready across 4 probes, 10 s apart | refused | Adding a build to an unwell host is the wrong move, and a red CI run would bury the real problem. One missed probe (a cutover, a busy second) is not "unwell" |
 | Docker not answering | refused | Nothing downstream would work |
 
@@ -96,7 +101,7 @@ Removes what this runner's job left behind, and nothing else:
   docker network create --label "$HB_JOB_LABEL" --label "$HB_JOB_OWNER_LABEL" ...
   ```
 
-  `HB_JOB_LABEL` is `<HB_LABEL_PREFIX>.ci-job=true`; `HB_JOB_OWNER_LABEL` names
+  `HB_JOB_LABEL` is `<build.labelPrefix>.ci-job=true`; `HB_JOB_OWNER_LABEL` names
   this runner, so one runner never removes the job running on the next.
 * **Both markers, on the container itself.** A marker inherited from the image
   does not count. **Never label an image with them**: containers inherit image
@@ -106,11 +111,11 @@ Removes what this runner's job left behind, and nothing else:
   observability stack are compose projects.
 * **Never broad prunes.** `docker system prune` would take networks and volumes
   production depends on. Only dangling images are pruned; the app's tagged
-  images (`HB_IMAGE_NAME`, which CI builds here so a deploy can ship the tested
-  artifact) are bounded to the newest `HB_IMAGE_KEEP`, and the live, previous,
+  images (`build.image`, which CI builds here so a deploy can ship the tested
+  artifact) are bounded to the newest `build.keep`, and the live, previous,
   last-good and colour tags in `$HB_STATE` are never taken. Tags `ci` / `ci-*`
   are left to the workflow that made them: another runner's job may be using it.
-* The build cache is pruned down to `HB_RUNNERS_BUILD_CACHE`.
+* The build cache is pruned down to `runners.buildCache`.
 
 The native macOS runner removes no containers unless told to
 (`HB_GUARD_REAP=1`): the platform sets the default, so a stale per-runner
@@ -143,7 +148,7 @@ a change to a workflow that runs here as a change to production tooling.
 For jobs that need macOS itself. It runs natively, so it has no caps; the same
 guard hooks protect the host (pointed at host paths, Docker optional).
 `hb runners macos install` downloads GitHub's runner release, verifies it
-against `HB_RUNNERS_SHA256_MACOS`, registers it as `<HB_RUNNERS_NAME>-native`
+against `runners.sha256Macos`, registers it as `<runners.name>-native`
 and installs its launchd service **stopped**. Autoscale then starts and stops it
 with the Linux runners; its `.env` (the hooks' settings) is rewritten on every
 start, because a copy written once at install once kept an old runner on

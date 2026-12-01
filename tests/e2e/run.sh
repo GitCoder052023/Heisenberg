@@ -41,8 +41,13 @@ cleanup() {
 trap cleanup EXIT
 
 docker info >/dev/null 2>&1 || { echo "Docker is not running"; exit 2; }
+# lsof on macOS, ss on Linux.
+port_busy() {
+  if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+  else [[ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]]; fi
+}
 for p in 18090 18091; do
-  if lsof -nP -iTCP:"${p}" -sTCP:LISTEN >/dev/null 2>&1; then echo "port ${p} is busy"; exit 2; fi
+  if port_busy "${p}"; then echo "port ${p} is busy"; exit 2; fi
 done
 
 say "Setting up a throwaway origin and app"
@@ -169,7 +174,16 @@ published() {   # every host port mapping of the app's containers (published, no
   for c in $(docker ps -q --filter label=io.heisenberg.app=e2e); do docker port "${c}"; done
 }
 export -f published
-check "only the gateway publishes, and only on loopback" bash -c "[ \"\$(published | grep -vc '127.0.0.1:')\" = 0 ] && [ \"\$(published | wc -l | tr -d ' ')\" = 2 ]"
+# On Docker Engine the admin port is also bound to the bridge address
+# containers reach the host at (hb_container_host_ip); nothing else may be.
+HOST_IP="$(bash -c "HB_HOME='${ROOT}'; source '${ROOT}/lib/core.sh'; hb_container_host_ip")"
+export HOST_IP
+beyond_loopback() { published | grep -v '127\.0\.0\.1:' | { if [[ -n "${HOST_IP}" ]]; then grep -vx "8081/tcp -> ${HOST_IP}:18091"; else cat; fi; } | grep -c . || true; }
+export -f beyond_loopback
+EXPECTED_PORTS=2; [[ -n "${HOST_IP}" ]] && EXPECTED_PORTS=3
+export EXPECTED_PORTS
+check "only the gateway publishes, and only on loopback${HOST_IP:+ (admin also on ${HOST_IP})}" \
+  bash -c "[ \"\$(beyond_loopback)\" = 0 ] && [ \"\$(published | wc -l | tr -d ' ')\" = \"\${EXPECTED_PORTS}\" ]"
 check "the app container runs read-only" bash -c "[ \"\$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' \$(docker ps -q --filter label=io.heisenberg.app=e2e --filter label=io.heisenberg.role=app | head -1))\" = true ]"
 
 say "10. The in-container guard"

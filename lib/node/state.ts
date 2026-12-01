@@ -145,6 +145,19 @@ export class ProductionReader {
     ]).then(([ready, pub]) => ({ ready, public: pub }));
   }
 
+  /**
+   * Is the auto-deploy watcher (hb agents install watch) loaded? A launchd
+   * agent on macOS; on Linux a systemd user timer, which is what is started
+   * (the service it runs is inactive between polls).
+   */
+  private async watcherLoaded(): Promise<boolean> {
+    const label = `${this.s.agentPrefix}.watch`;
+    if (process.platform === 'linux') {
+      return (await run('systemctl', ['--user', 'is-active', '--quiet', `${label}.timer`], { timeoutMs: 5_000 })).ok;
+    }
+    return (await run('launchctl', ['print', `gui/${os.userInfo().uid}/${label}`], { timeoutMs: 5_000 })).ok;
+  }
+
   snapshot(): Promise<ProductionState> {
     return this.cache.get('snapshot', 3_000, () => this.load());
   }
@@ -156,9 +169,7 @@ export class ProductionReader {
       this.containers(),
       this.images(),
       this.health(),
-      this.cache.get('watcher', 30_000, async () =>
-        (await run('launchctl', ['print', `gui/${os.userInfo().uid}/${this.s.agentPrefix}.watch`], { timeoutMs: 5_000 })).ok
-      ),
+      this.cache.get('watcher', 30_000, () => this.watcherLoaded()),
       this.cache.get('branch', 30_000, async () => {
         const res = await run('git', ['-C', this.s.repo, 'rev-parse', '--verify', '--quiet', `origin/${this.s.branch}`], { timeoutMs: 5_000 });
         return res.ok ? res.stdout.trim() : '';

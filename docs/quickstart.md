@@ -12,7 +12,7 @@ most of it waiting for a first image build.
 - Your app in a git repository with a `Dockerfile`, meeting [the contract](../README.md#the-app-contract)
 
 No app yet? Copy [examples/hello-node](../examples/hello-node) into a new
-repository and push it somewhere this Mac can clone from.
+repository and push it somewhere this machine can clone from.
 
 ## 1. Describe the app
 
@@ -53,7 +53,11 @@ then check:
 hb policy
 ```
 
-## 2. Check the Mac
+## 2. Check the machine
+
+On Linux, first follow [docs/linux.md](linux.md) to install Docker Engine,
+Node and cloudflared and turn on lingering.
+
 
 ```bash
 hb doctor

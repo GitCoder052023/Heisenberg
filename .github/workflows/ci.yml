@@ -12,28 +12,43 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Linux only. The offline bash suites need macOS (bash 3.2, BSD userland,
-# plutil, osascript) and are run locally before pushing: tests/run.sh. GitHub's
-# macOS runners are often short of capacity, and a job that waits 15 minutes
-# for one and is then cancelled checks nothing.
+# Linux only: GitHub's macOS runners are often short of capacity, and a job
+# that waits 15 minutes for one and is then cancelled checks nothing. hb runs
+# on Linux too, so everything here runs on Ubuntu; the macOS paths (launchd,
+# pf, osascript, BSD userland) are exercised on a Mac with tests/run.sh before
+# pushing, and the suites also test them with stubs here (HB_OS=darwin).
 
 jobs:
-  node:
-    name: Node (manifest reader, core, dashboard server, governor)
+  offline:
+    name: Offline suites (Linux)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      # hb dash and hb mcp run on Node's own TypeScript support (22.18+).
+      # On Linux hb reads its manifest with Node; hb dash and hb mcp need 22.18+.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Tests
-        # tests/mcp-server.test.mjs drives the real hb CLI, which needs macOS;
-        # it runs locally with the rest of the suites.
-        run: node --test tests/manifest.test.mjs tests/node/*.test.ts host/governor/policy.test.mjs
+      - name: Bash suites
+        run: bash tests/run.sh
+      - name: Node suites
+        run: node --test tests/manifest.test.mjs tests/mcp-server.test.mjs tests/node/*.test.ts host/governor/policy.test.mjs
       - name: Edge worker parses
         run: node --check edge/worker.js
+
+  e2e:
+    name: End to end (Linux, real Docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Deploys, gates and rollbacks on Docker Engine
+        run: bash tests/e2e/run.sh
+      - name: The observability stack on Docker Engine
+        run: bash tests/e2e/obs.sh
 
   dashboard:
     name: Dashboard (typecheck, and dist matches its source)

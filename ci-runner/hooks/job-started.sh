@@ -18,6 +18,9 @@
 # Settings (environment; `hb runners up` sets them from heisenberg.json):
 #   HB_GUARD_STATE              the production state directory (bind-mounted
 #                               read-only at /host-state in the container)
+#   HB_GUARD_REQUIRE_MOUNT      1 = refuse unless HB_GUARD_STATE is a mount point
+#                               (default: 1 inside a container, 0 on a native runner)
+#   HB_GUARD_MOUNTINFO          the mount table read for that (/proc/self/mountinfo)
 #   HB_GUARD_MIN_FREE_GB        refuse below this much free disk (default 25)
 #   HB_GUARD_LOCK_WAIT_SECONDS  how long to wait for a deploy's lock (900)
 #   HB_GUARD_PROD_URL           production's readiness URL
@@ -46,6 +49,17 @@ HEALTH_ATTEMPTS="${HB_GUARD_HEALTH_ATTEMPTS:-4}"
 HEALTH_RETRY_SECONDS="${HB_GUARD_HEALTH_RETRY_SECONDS:-10}"
 REQUIRE_PROD="${HB_GUARD_REQUIRE_PROD:-1}"
 REQUIRE_DOCKER="${HB_GUARD_REQUIRE_DOCKER:-1}"
+MOUNTINFO="${HB_GUARD_MOUNTINFO:-/proc/self/mountinfo}"
+# Inside a container the state directory must be the host's, bind-mounted;
+# on a native runner it is the host's own directory and need not be a mount.
+# /.dockerenv marks a Docker container; `hb runners up` also says so outright.
+if [[ -n "${HB_GUARD_REQUIRE_MOUNT:-}" ]]; then
+  REQUIRE_MOUNT="${HB_GUARD_REQUIRE_MOUNT}"
+elif [[ -f /.dockerenv ]]; then
+  REQUIRE_MOUNT=1
+else
+  REQUIRE_MOUNT=0
+fi
 
 # On stdout as a GitHub annotation, so the reason shows on the job's page.
 refuse() { echo "::error::host guard: $*"; exit 1; }
@@ -57,15 +71,37 @@ done
 
 echo "==> host guard"
 
+# Whether a directory is a mount point: its own line in the mount table
+# (mountinfo's fifth field, with spaces escaped as \040), or, with no table to
+# read, util-linux's mountpoint. 2 = cannot tell.
+is_mount() {
+  local dir="${1%/}" esc
+  [[ -n "${dir}" ]] || dir=/
+  if [[ -r "${MOUNTINFO}" ]]; then
+    esc="${dir// /\\040}"
+    # Through the environment: awk -v would turn \040 back into a space.
+    HB_MOUNT_DIR="${esc}" awk '$5 == ENVIRON["HB_MOUNT_DIR"] { found = 1 } END { exit !found }' "${MOUNTINFO}"
+    return
+  fi
+  command -v mountpoint >/dev/null 2>&1 || return 2
+  mountpoint -q "${dir}"
+}
+
 # --- 1. Disk ------------------------------------------------------------------
 # A build that fills the disk takes production down with it. The state
-# directory is a bind mount, so df on it reports the Mac's own filesystem
+# directory is a bind mount, so df on it reports the host's own filesystem
 # rather than this container's overlay.
 [[ -d "${STATE}" ]] || refuse "${STATE} does not exist, so the host's free space cannot be checked. Start runners with 'hb runners up'."
-# Only meaningful in the Linux container; the native macOS runner has no /proc
-# and reads the host's disk directly.
-if [[ -r /proc/self/mounts ]] && ! grep -q " ${STATE} " /proc/self/mounts; then
-  refuse "${STATE} exists but is not a mount, so it would measure this container's disk, not the Mac's. Start runners with 'hb runners up'."
+# A container started without the mount would see an empty directory of its
+# own, and measure its overlay: plenty of room while the host is full. The
+# native macOS runner reads the host's disk directly and skips this.
+if [[ "${REQUIRE_MOUNT}" == "1" ]]; then
+  is_mount "${STATE}"
+  case $? in
+    0) ;;
+    2) refuse "cannot tell whether ${STATE} is a mount (no ${MOUNTINFO}, no mountpoint), so the host's free space cannot be trusted." ;;
+    *) refuse "${STATE} exists but is not a mount, so it would measure this container's disk, not the host's. Start runners with 'hb runners up'." ;;
+  esac
 fi
 free_kb="$(df -Pk "${STATE}" 2>/dev/null | awk 'NR==2 {print $4}')"
 [[ "${free_kb}" =~ ^[0-9]+$ ]] || refuse "could not read the free space of ${STATE}"
@@ -87,7 +123,7 @@ if [[ -d "${lock}" ]]; then
   done
   if [[ -d "${lock}" ]]; then
     holder="$(cat "${lock}/pid" 2>/dev/null || echo unknown)"
-    refuse "a production deploy has held ${lock} for over ${LOCK_WAIT_SECONDS}s (pid ${holder}). 'hb status' on the Mac shows whether a deploy is really running; if none is, the lock is stale and the next deploy takes it over."
+    refuse "a production deploy has held ${lock} for over ${LOCK_WAIT_SECONDS}s (pid ${holder}). 'hb status' on the host shows whether a deploy is really running; if none is, the lock is stale and the next deploy takes it over."
   fi
   note "the deploy finished after ~${waited}s; carrying on"
 fi

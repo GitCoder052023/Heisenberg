@@ -46,6 +46,10 @@ for suite in "${suites[@]}"; do
       for v in $(env | sed -n 's/^\(HB_[A-Z0-9_]*\)=.*/\1/p'); do
         [[ "${v}" == "HB_HOME" || "${v}" == "HB_NO_COLOR" ]] || unset "${v}"
       done
+      # Never ask the real Docker where containers reach the host: on a Linux
+      # machine with Docker Engine that would change what tests render. Tests
+      # of that path set it themselves.
+      export HB_CONTAINER_HOST_IP=""
       cd "${WORK}"
       # shellcheck source=lib/assert.sh
       source "${ROOT}/tests/lib/assert.sh"

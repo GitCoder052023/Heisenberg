@@ -40,7 +40,8 @@ hb_render_guard() {
 }
 
 hb_render_compose() {
-  local f="${HB_RENDERED}/compose.yml" redis=0 guard=0
+  local f="${HB_RENDERED}/compose.yml" redis=0 guard=0 host_ip
+  host_ip="$(hb_container_host_ip)"
   hb_is_on "${HB_REDIS}" && redis=1
   [[ -n "${HB_APP_COMMAND}" ]] && guard=1
 
@@ -133,10 +134,12 @@ services:
     init: true
     # The only published ports in the stack, and only on loopback: cloudflared
     # dials out to Cloudflare and forwards to 127.0.0.1. Nothing listens on a
-    # routable address.
+    # routable address. On Docker Engine the admin port is also bound to the
+    # bridge address containers reach the host at (hb_container_host_ip), for
+    # the monitoring stack and the CI runners' guard.
     ports:
       - "127.0.0.1:${HB_GATEWAY_PORT}:8080"
-      - "127.0.0.1:${HB_ADMIN_PORT}:8081"
+      - "127.0.0.1:${HB_ADMIN_PORT}:8081"$( [[ -n "${host_ip}" ]] && printf '\n      - "%s:%s:8081"' "${host_ip}" "${HB_ADMIN_PORT}")
     # The config DIRECTORY is mounted, never the single nginx.conf file: a
     # re-render replaces the file (new inode), and a single-file bind mount
     # keeps showing the container the old one, so a reload would silently

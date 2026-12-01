@@ -25,10 +25,10 @@
 # hb-help:
 # hb-help:    Grafana, Prometheus and Alertmanager listen on 127.0.0.1 only
 # hb-help:    (ports.grafana, ports.prometheus, ports.alertmanager). From another
-# hb-help:    device, use an SSH tunnel: ssh -N -L 3000:127.0.0.1:3000 you@this-mac.local
+# hb-help:    device, use an SSH tunnel: ssh -N -L 3000:127.0.0.1:3000 you@this-machine
 # hb-help:
 # hb-help:    Never `docker compose down -v` this project: -v deletes the metrics and
-# hb-help:    logs. It runs on the Mac it watches, so it goes silent when the Mac does;
+# hb-help:    logs. It runs on the machine it watches, so it goes silent when that does;
 # hb-help:    the edge worker's uptime check (hb edge) covers that.
 
 hb_use obs

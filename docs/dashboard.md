@@ -1,9 +1,9 @@
 # The dashboard: hb dash
 
-`hb dash` is a web dashboard for the Mac that runs your backend: every commit
+`hb dash` is a web dashboard for the machine that runs your backend: every commit
 on the deploy branch from push to live, the CI that gates it, every deploy's
 stages, production's state, the CI runners, and buttons for what `hb` already
-does. It runs on this Mac only and is never exposed to the internet.
+does. It runs on this machine only and is never exposed to the internet.
 
 ```bash
 hb dash            # start it (Ctrl-C stops it)
@@ -29,7 +29,7 @@ ships already built.
 | **Deployments** | The newest commits on `source.branch`, each with a status: CI running, passed or failed; deploying; live; superseded by a newer release; failed at a gate; rolled back. |
 | **Deployment** | One commit: its workflow runs and jobs with their steps, the failing tests, type errors and lint errors pulled to the top of each failed job, the full job log (live from the runner while GitHub has none yet), every deploy of it stage by stage (CI gate, health, warm-up, cutover, smoke, soak...), and its incident reports. Deploy it, or roll back to it while its image is still on disk. |
 | **Production** | What is live and in which colour, the previous and last good releases, failed releases, incident reports (and whether they reached GitHub), the containers, the images a rollback can use, readiness and the public health route, auto-deploy, planned downtime. |
-| **CI runners** | With `runners.enabled`: each runner as GitHub and this Mac see it, the job it is running, the runs queued for them (stale ones flagged), the host guard's conditions. Start, stop, re-run failed jobs, cancel a run. |
+| **CI runners** | With `runners.enabled`: each runner as GitHub and this machine see it, the job it is running, the runs queued for them (stale ones flagged), the host guard's conditions. Start, stop, re-run failed jobs, cancel a run. |
 | **Activity** | Everything started from the dashboard, or by an AI agent through [hb mcp](agents.md), with its full timestamped output, live while it runs. |
 
 Statuses are read from what `hb` already writes (the state directory, the
@@ -96,7 +96,7 @@ The dashboard can deploy and roll back production, so it is locked down:
 - Pages are served with a strict Content-Security-Policy, `X-Frame-Options:
   DENY` and `Referrer-Policy: no-referrer`.
 
-GitHub access borrows this Mac's `gh` login (`gh auth token`, kept in memory
+GitHub access borrows this machine's `gh` login (`gh auth token`, kept in memory
 only): the dashboard can see and do what `gh` can.
 
 ## Several apps on one Mac

@@ -1,0 +1,17 @@
+# Heisenberg: runs __LABEL__.service every __INTERVAL__ seconds. Rendered by hb agents install.
+[Unit]
+Description=Heisenberg auto-deploy poll for __APP_NAME__, every __INTERVAL__s
+
+[Timer]
+# The first poll soon after the timer starts (install, or boot), then one
+# __INTERVAL__s after each poll began. OnUnitActiveSec alone never fires for a
+# service that has not run yet, hence the first two.
+OnActiveSec=10s
+OnBootSec=60s
+OnUnitActiveSec=__INTERVAL__s
+# systemd's default accuracy is a minute, which would stretch a short interval.
+AccuracySec=1s
+Unit=__LABEL__.service
+
+[Install]
+WantedBy=timers.target

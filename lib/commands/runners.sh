@@ -1,5 +1,5 @@
 # hb-command: runners
-# hb-summary: On-demand GitHub Actions runners on this Mac (optional)
+# hb-summary: On-demand GitHub Actions runners on this machine (optional)
 # hb-config:  required
 # hb-usage:   hb runners status | up | down | autoscale | logs [N] | build | macos install|uninstall|status
 # hb-help:    Self-hosted runners for source.githubRepo that exist only while CI needs
@@ -15,8 +15,9 @@
 # hb-help:                 one, change nothing when GitHub does not answer
 # hb-help:      logs [N]   follow Linux runner N's log (default 1)
 # hb-help:      build      rebuild the runner image (up does it when the sources change)
-# hb-help:      macos ...  the native macOS runner (runners.macos.enabled): install it
-# hb-help:                 once; autoscale starts and stops it with the others
+# hb-help:      macos ...  the native macOS runner (runners.macos.enabled; macOS
+# hb-help:                 only): install it once; autoscale starts and stops it
+# hb-help:                 with the others
 # hb-help:
 # hb-help:    Before every job the runner refuses it -- failing it, never skipping it --
 # hb-help:    when the disk is low or production stays unhealthy, and waits (bounded)
@@ -50,6 +51,7 @@ cmd_runners() {
       ;;
     build)     hb_runners_build ;;
     macos)
+      hb_runners_require_macos
       case "${1:-}" in
         install)
           [[ "${HB_RUNNERS_MACOS}" == "on" ]] || hb_fail "set runners.macos.enabled (and runners.enabled) to true in heisenberg.json first"
@@ -100,7 +102,7 @@ _runners_status() {
 
   hb_step "Host"
   local kb
-  kb="$(df -Pk "${HB_STATE}" 2>/dev/null | awk 'NR==2 {print $4}')"
+  kb="$(hb_free_kb "${HB_STATE}")"
   [[ "${kb}" =~ ^[0-9]+$ ]] && hb_info "free disk: $((kb / 1024 / 1024)) GiB (jobs are refused under ${HB_RUNNERS_MIN_FREE_GB} GiB)"
   return 0
 }

@@ -1,0 +1,15 @@
+# Heisenberg: the Cloudflare Tunnel for __APP_NAME__. Rendered by hb agents install.
+[Unit]
+Description=Heisenberg tunnel for __APP_NAME__ (cloudflared)
+
+[Service]
+Type=simple
+ExecStart="__CLOUDFLARED_BIN__" --config "__TUNNEL_CONFIG__" --no-autoupdate tunnel run
+# Any exit means the site is off the internet: always restart.
+Restart=always
+RestartSec=10
+StandardOutput=append:__LOG_DIR__/tunnel.log
+StandardError=append:__LOG_DIR__/tunnel.log
+
+[Install]
+WantedBy=default.target

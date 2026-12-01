@@ -5,7 +5,7 @@
 # hb-help:    Read-only. --public also fetches https://<domain><app.healthPath>
 # hb-help:    through Cloudflare, end to end.
 
-hb_use state lock compose
+hb_use state lock compose host
 
 _row() { printf '  %-16s %s\n' "$1" "$2"; }
 
@@ -45,7 +45,7 @@ cmd_status() {
 
   echo
   if ! "${HB_DOCKER_BIN}" info >/dev/null 2>&1; then
-    _row "docker" "NOT RUNNING (open -a Docker)"
+    _row "docker" "NOT RUNNING ($(hb_docker_start_hint))"
     return 1
   fi
   if [[ -f "${HB_RENDERED}/compose.yml" ]]; then

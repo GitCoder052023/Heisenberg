@@ -9,10 +9,10 @@ HB_NODE_MIN="22.18.0"
 hb_require_node() {
   local bin version
   bin="$(command -v "${HB_NODE_BIN}" 2>/dev/null || true)"
-  [[ -n "${bin}" ]] || hb_fail "node not found (${HB_NODE_BIN}). Install Node ${HB_NODE_MIN} or later: brew install node"
+  [[ -n "${bin}" ]] || hb_fail "node not found (${HB_NODE_BIN}). $(hb_install_hint node)"
   version="$("${bin}" -p 'process.versions.node' 2>/dev/null || true)"
   hb_node_version_ok "${version}" || \
-    hb_fail "node ${version:-?} at ${bin} is too old; hb dash and hb mcp need ${HB_NODE_MIN} or later (brew upgrade node)"
+    hb_fail "node ${version:-?} at ${bin} is too old; hb dash and hb mcp need ${HB_NODE_MIN} or later. $(hb_install_hint node)"
   printf '%s' "${bin}"
 }
 

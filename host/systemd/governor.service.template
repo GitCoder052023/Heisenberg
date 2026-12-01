@@ -1,0 +1,27 @@
+# Heisenberg: resource governor for __APP_NAME__. Rendered by hb agents install.
+[Unit]
+Description=Heisenberg resource governor for __APP_NAME__
+
+[Service]
+Type=simple
+ExecStart="__NODE_BIN__" "__GOVERNOR_MJS__"
+Environment="PATH=__PATH__"
+Environment="HB_STATE=__STATE__"
+Environment="HB_COMPOSE_PROJECT=__COMPOSE_PROJECT__"
+Environment="HB_APP_CPUS=__APP_CPUS__"
+Environment="HB_APP_CPUS_MIN=__APP_CPUS_MIN__"
+Environment="HB_APP_MEMORY=__APP_MEMORY__"
+Environment="HB_HOST_RESERVE_CPUS=__HOST_RESERVE_CPUS__"
+Environment="DOCKER_SOCKET=__DOCKER_SOCKET__"
+# If it stops, the app keeps its container limits: safe, just less polite.
+Restart=always
+RestartSec=10
+# A background helper: it yields CPU and disk to whoever is using the machine.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+StandardOutput=append:__LOG_DIR__/governor.log
+StandardError=append:__LOG_DIR__/governor.log
+
+[Install]
+WantedBy=default.target

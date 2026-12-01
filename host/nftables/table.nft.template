@@ -1,0 +1,30 @@
+#!/usr/sbin/nft -f
+# Heisenberg nftables table for __APP_NAME__ -- rendered by `hb firewall apply`.
+#
+# Belt and braces. Every published port is already bound to 127.0.0.1, so
+# nothing here is reachable from the network today. This latches that: if a
+# future edit ever dropped a 127.0.0.1: prefix, Docker would publish the port
+# on every address, and its own firewall rules would let the traffic in.
+#
+# The chain hooks prerouting, ahead of Docker's port forwarding (DNAT, priority
+# -100) and of connection tracking: a forwarded packet never reaches the input
+# hook, so a rule there would not see it. Before DNAT the destination port is
+# still the published one, which is what is matched. Loopback and Docker's own
+# bridges (containers talking to the host) are left alone; packets this
+# machine sends itself do not pass prerouting at all.
+
+# Declared, then deleted, then defined: applying it again replaces the table
+# instead of failing or duplicating rules.
+table inet __TABLE__
+delete table inet __TABLE__
+
+table inet __TABLE__ {
+    chain prerouting {
+        type filter hook prerouting priority -300; policy accept;
+        iifname "lo" return
+        iifname "docker*" return
+        iifname "br-*" return
+        tcp dport { __PORTS__ } drop
+        udp dport { __PORTS__ } drop
+    }
+}

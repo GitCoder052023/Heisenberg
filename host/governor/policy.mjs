@@ -18,6 +18,12 @@
  * Smoothing: "others" rises fast (a game starting must get its CPU back within
  * seconds) and falls slowly (a game's quiet moment must not hand the CPU back
  * and forth). Changes are applied in half-core steps.
+ *
+ * Memory is read the way each platform reports it: macOS's own "free
+ * percentage" (kern.memorystatus_level), Linux's MemAvailable as a share of
+ * MemTotal plus, where the kernel has it, pressure stall information
+ * (/proc/pressure/memory). The parsers below take the files' text, so they are
+ * as pure as the rest.
  * ============================================================================
  */
 
@@ -32,6 +38,12 @@ export const DEFAULTS = Object.freeze({
   pressureFreePct: 20,
   /** ...and above which the pressure is over (hysteresis). */
   relievedFreePct: 30,
+  /**
+   * Linux only: tasks stalled on memory for at least this percentage of the
+   * last 10 seconds (PSI "some avg10") is pressure too, however much memory
+   * looks available. Reclaim thrashing shows there before MemAvailable drops.
+   */
+  stallPct: 10,
   riseAlpha: 0.6,
   fallAlpha: 0.15,
   /** A raise is applied at most this often; a cut, every tick. */
@@ -103,10 +115,66 @@ export function nextCpuBudget(input, state, cfg = DEFAULTS) {
  */
 export function nextMemoryBudget(input, state, cfg = DEFAULTS) {
   let pressure = state.pressure ?? false;
-  if (!pressure && input.hostFreePct < cfg.pressureFreePct) pressure = true;
-  else if (pressure && input.hostFreePct > cfg.relievedFreePct) pressure = false;
+  const stalled = input.stalled === true;
+  if (!pressure && (input.hostFreePct < cfg.pressureFreePct || stalled)) pressure = true;
+  else if (pressure && input.hostFreePct > cfg.relievedFreePct && !stalled) pressure = false;
   const memoryMb = pressure
     ? Math.min(cfg.maxMemoryMb, Math.max(cfg.minMemoryMb, Math.round(input.apiMemoryMb || cfg.minMemoryMb)))
     : cfg.maxMemoryMb;
   return { state: { pressure }, memoryMb, memoryPressure: pressure };
+}
+
+/** MemTotal and MemAvailable from the text of /proc/meminfo, in kB (0 when absent). */
+export function parseMeminfo(text) {
+  const kb = (key) => Number(new RegExp(`^${key}:\\s+(\\d+)`, 'm').exec(String(text || ''))?.[1] || 0);
+  return { totalKb: kb('MemTotal'), availableKb: kb('MemAvailable') };
+}
+
+/**
+ * Linux's counterpart of macOS's kern.memorystatus_level: the share of memory,
+ * 0-100, the kernel can hand out without swapping (MemAvailable counts free
+ * memory plus the page cache it can reclaim, unlike MemFree).
+ */
+export function freeMemoryPct(meminfo) {
+  if (!meminfo || !(meminfo.totalKb > 0)) return 100;
+  return Math.max(0, Math.min(100, (meminfo.availableKb / meminfo.totalKb) * 100));
+}
+
+/**
+ * The text of /proc/pressure/memory ("some avg10=1.23 avg60=... total=...",
+ * then "full ..."), as percentages; null for a kernel without PSI.
+ */
+export function parsePressure(text) {
+  const line = (kind) => {
+    const m = new RegExp(`^${kind} avg10=([\\d.]+) avg60=([\\d.]+) avg300=([\\d.]+)`, 'm').exec(String(text || ''));
+    return m ? { avg10: Number(m[1]), avg60: Number(m[2]), avg300: Number(m[3]) } : null;
+  };
+  const some = line('some');
+  return some ? { some, full: line('full') } : null;
+}
+
+/** Whether tasks are stalling on memory, by PSI; never true without it. */
+export function memoryStalled(pressure, cfg = DEFAULTS) {
+  return Boolean(pressure && pressure.some.avg10 >= cfg.stallPct);
+}
+
+/**
+ * The Docker API socket: DOCKER_SOCKET, then a unix:// DOCKER_HOST, then where
+ * each platform keeps it -- Docker Desktop on macOS under ~/.docker/run (the
+ * /var/run link is optional there), Docker Engine on Linux at /var/run, then
+ * rootless Docker and Docker Desktop for Linux. `exists` is injected so this
+ * stays pure.
+ */
+export function pickDockerSocket({ env = {}, platform, home = '', exists = () => false }) {
+  if (env.DOCKER_SOCKET) return env.DOCKER_SOCKET;
+  if (env.DOCKER_HOST && env.DOCKER_HOST.startsWith('unix://')) return env.DOCKER_HOST.slice('unix://'.length);
+  const candidates =
+    platform === 'darwin'
+      ? [`${home}/.docker/run/docker.sock`, '/var/run/docker.sock']
+      : [
+          '/var/run/docker.sock',
+          ...(env.XDG_RUNTIME_DIR ? [`${env.XDG_RUNTIME_DIR}/docker.sock`] : []),
+          `${home}/.docker/desktop/docker.sock`,
+        ];
+  return candidates.find((c) => exists(c)) || '/var/run/docker.sock';
 }

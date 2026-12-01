@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 
 ### Changed
+- The manifest's `launchd` section is now `agents` (`dir`, `labelPrefix`): the
+  same settings, for launchd or systemd.
 - **Breaking:** the configuration is now a JSON manifest, `heisenberg.json`,
   checked against `schema/heisenberg.schema.json`. `heisenberg.env` is no longer
   read; `hb config --migrate` converts it. Switches are `true`/`false`, lists
@@ -16,6 +18,16 @@ All notable changes to this project are recorded here. The format follows
   committed with the app. `policy.env` is no longer read; `--migrate` folds it in.
 
 ### Added
+- **Linux support**, alongside macOS: any systemd distribution (Ubuntu 22.04+,
+  Debian 12+, Fedora, Arch...) with Docker Engine or Docker Desktop. The agents
+  are systemd user units (with a lingering check), `hb firewall` uses nftables,
+  `hb harden`, `hb doctor` and the governor have Linux equivalents, CI runners
+  build for x86_64 and arm64, and the monitoring stack reads the host's own
+  metrics. On Docker Engine, the gateway's admin port and cloudflared's metrics
+  are also bound to the bridge address containers reach the host at.
+  See docs/linux.md.
+- `tests/linux/run.sh` runs the offline suites on Linux from any machine with
+  Docker; CI runs them, and real Docker end-to-end deploys, on Ubuntu.
 - `hb dash`: a deployments dashboard on this Mac only (`http://hb.localhost:8092`):
   every commit from push to live with its CI jobs, failing tests pulled to the
   top and live job logs, each deploy stage by stage, production's state,
@@ -36,6 +48,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 - An environment override containing a newline broke every command.
+- File modes and ages were read with `stat -f` first, which GNU userland
+  accepts with another meaning; GNU's `stat -c` now comes first.
 - `hb status` and `hb verify` printed `000000` instead of `000` for an
   endpoint that did not answer.
 

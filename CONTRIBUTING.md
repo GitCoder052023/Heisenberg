@@ -17,6 +17,7 @@ are very welcome.
 git clone https://github.com/GitCoder052023/Heisenberg.git
 cd Heisenberg
 tests/run.sh                 # offline suites, ~1 minute, no Docker needed
+tests/linux/run.sh           # the same suites on Linux, in a Debian container
 node --test tests/node/*.test.ts tests/*.test.mjs   # the Node core, dashboard and MCP servers
 tests/e2e/run.sh             # real Docker end to end, ~5 minutes
 ```
@@ -47,15 +48,17 @@ removes everything it created when it finishes.
 | `dashboard/` | `hb dash`: `server/` (Node, no framework) and `src/` (React), built into the committed `dist/` |
 | `mcp/` | `hb mcp`: the MCP server, over stdio, with no dependencies |
 | `skills/` | The agent skill `hb skill install` copies |
-| `tests/*.test.sh` | Offline suites; `tests/e2e/` the real one |
+| `tests/*.test.sh` | Offline suites; `tests/e2e/` the real one; `tests/linux/` runs them on Linux |
 
 ## Rules the code follows
 
-1. **Runs on a stock Mac.** Bash 3.2 and BSD userland: no associative arrays,
-   no `mapfile`, no `${var,,}`; expand possibly-empty arrays as
-   `${a[@]+"${a[@]}"}`. JavaScript runs only where macOS ships it
-   (`osascript -l JavaScript`, for the manifest) or where node is optional
-   (the governor).
+1. **Runs on a stock Mac and on Linux.** Bash 3.2 and BSD userland on macOS,
+   bash 5 and GNU userland on Linux: no associative arrays, no `mapfile`, no
+   `${var,,}`; expand possibly-empty arrays as `${a[@]+"${a[@]}"}`; and no flag
+   only one userland has. What differs goes through a helper in `lib/core.sh`
+   (`hb_file_mode`, `hb_sha256`, `hb_port_owner`...) or branches on
+   `hb_is_macos` / `hb_is_linux`. JavaScript runs only where it is available:
+   macOS's built-in engine or Node for the manifest, Node for the rest.
 2. **One module, one concern.** A module declares what it needs with
    `hb_use`; commands never `source` libraries directly. Tests enforce this.
 3. **Comments say why.** Most of them record a failure that already happened.
@@ -116,8 +119,9 @@ default is what it is, validate it in `hb_validate_config`, and add a test in
 ## Pull requests
 
 - One topic per pull request; small is good.
-- `tests/run.sh` and the node tests pass. CI runs on Linux and cannot run the
-  bash suites, which need macOS, so run them on your Mac and say so in the
+- `tests/run.sh` and the node tests pass. CI runs them, and a real Docker
+  end to end, on Linux; if you touched a macOS-only path (launchd, pf,
+  `osascript`, BSD userland), run `tests/run.sh` on a Mac too and say so in the
   description. If you touched deploys, the gateway or the stack, run
   `tests/e2e/run.sh` too and say so in the description.
 - Explain the why in the description and, where it is not obvious, in a comment.

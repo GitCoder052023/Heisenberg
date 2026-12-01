@@ -339,6 +339,7 @@ hb_validate_config() {
   _hb_match HB_RUNNERS_PACKAGES '^[a-z0-9.+ -]*$' "Debian package names separated by spaces"
   _hb_match HB_RUNNERS_VERSION '^[0-9]+\.[0-9]+\.[0-9]+$' "must be a runner release such as 2.338.2"
   _hb_match HB_RUNNERS_SHA256_LINUX '^[a-f0-9]{64}$' "must be the release tarball's SHA-256"
+  _hb_match HB_RUNNERS_SHA256_LINUX_X64 '^[a-f0-9]{64}$' "must be the release tarball's SHA-256"
   _hb_match HB_RUNNERS_SHA256_MACOS '^[a-f0-9]{64}$' "must be the release tarball's SHA-256"
   [[ "${HB_RUNNERS_MACOS_DIR}" == /* && "${HB_RUNNERS_MACOS_DIR}" != *' '* ]] || \
     _hb_bad "HB_RUNNERS_MACOS_DIR='${HB_RUNNERS_MACOS_DIR}': must be an absolute path without spaces"
@@ -347,6 +348,11 @@ hb_validate_config() {
       _hb_bad "HB_RUNNERS needs a GitHub repository (HB_GITHUB_REPO, or a github.com HB_GIT_URL)"
   elif [[ "${HB_RUNNERS_MACOS}" == "on" ]]; then
     _hb_bad "HB_RUNNERS_MACOS needs HB_RUNNERS (the macOS runner is scaled with the others)"
+  fi
+  # The native runner exists for jobs that need macOS itself; on Linux there is
+  # nothing for it to run on, and the Linux runners already take Linux jobs.
+  if [[ "${HB_RUNNERS_MACOS}" == "on" ]] && ! hb_is_macos; then
+    _hb_bad "HB_RUNNERS_MACOS: the native macOS runner needs macOS, and this is $(hb_os_name); turn it off (the Linux runners take Linux jobs)"
   fi
   # --- end CI runners ------------------------------------------------------------
   _hb_validate_obs

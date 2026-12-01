@@ -2,7 +2,7 @@
 
 Two invariants hold everything up:
 
-1. **Nothing on the Mac listens on a routable address.** `cloudflared` dials
+1. **Nothing on the host listens on a routable address.** `cloudflared` dials
    out to Cloudflare and requests come back down that connection. No port
    forwarding, no static IP, and the home address is never in DNS.
 2. **Only the gateway publishes a port, and only on `127.0.0.1`.** The app and
@@ -12,17 +12,17 @@ Two invariants hold everything up:
 
 | # | Where | What happens |
 | --- | --- | --- |
-| 1 | DNS | `api.example.com` resolves to Cloudflare, not to the Mac |
+| 1 | DNS | `api.example.com` resolves to Cloudflare, not to your machine |
 | 2 | Cloudflare | TLS ends, WAF and DDoS protection apply, `CF-Connecting-IP` is set (and any client copy stripped) |
-| 3 | Edge Worker (optional) | Passes the request on, or answers 503 when the Mac is paused or unreachable |
-| 4 | Tunnel | Down the existing outbound connection to `cloudflared` on the Mac |
+| 3 | Edge Worker (optional) | Passes the request on, or answers 503 when the host is paused or unreachable |
+| 4 | Tunnel | Down the existing outbound connection to `cloudflared` on the host |
 | 5 | `cloudflared` | To `http://127.0.0.1:<ports.gateway>`, keeping the original `Host` |
 | 6 | nginx | Unknown `Host`: connection closed (444). Real client IP taken from `CF-Connecting-IP`, trusted only from the compose subnet and loopback |
 | 7 | nginx | Method allow-list, scanner paths and dotfiles dropped, blocked prefixes 404, rate limit, body cap |
 | 8 | nginx | Proxies to the live colour, re-setting `X-Forwarded-For` to the one real address |
 | 9 | App | Answers; nginx adds security headers on the way out |
 
-## On the Mac
+## On the host (your Mac or Linux box)
 
 ```
 ~/.heisenberg/<app>/
@@ -65,4 +65,4 @@ and each module names its own dependencies the same way:
 | `checkout`, `images`, `github` | source, image provenance, the CI gate |
 | `probe`, `gates`, `release` | readiness, smoke and soak, moving traffic |
 | `policy`, `incident` | the env policy; incident reports, redacted |
-| `host`, `edge`, `stackcheck` | launchd, tunnel and pf; the edge Worker; Docker-backed config checks |
+| `host`, `edge`, `stackcheck` | the agents (launchd on macOS, systemd on Linux), the tunnel and the firewall (pf or nftables); the edge Worker; Docker-backed config checks |

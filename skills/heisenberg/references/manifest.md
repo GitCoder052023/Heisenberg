@@ -25,7 +25,7 @@ should keep its default.
 | `autoDeploy` | `intervalSeconds`, `settleSeconds` |
 | `envPolicy` | `require`, `forbid`, `requireMatch`, `forbidMatch`, `minLength` |
 | `paths` | `root`, `repo`, `state`, `rendered`, `envFile`, `logDir` |
-| `stack`, `tunnel`, `launchd`, `bin`, `doctor` | names and locations on this Mac; the defaults suit almost everyone |
+| `stack`, `tunnel`, `agents`, `bin`, `doctor` | names and locations on this machine; the defaults suit almost everyone |
 | `observability`, `edge`, `runners` | the optional monitoring stack, edge Worker and CI runners |
 
 ## Types
@@ -64,5 +64,5 @@ should keep its default.
 4. Commit `heisenberg.json` with the app's code.
 
 An `HB_*` variable exported in a shell overrides the manifest for that one
-command (`HB_SOAK_SECONDS=10 hb deploy`), but the launchd agents never see it:
+command (`HB_SOAK_SECONDS=10 hb deploy`), but the background agents (launchd or systemd) never see it:
 anything that must hold for auto-deploy belongs in the manifest.

@@ -1213,7 +1213,7 @@
     {
       "type": "stat",
       "title": "Disk free",
-      "description": "The Mac's disk (host) and the Docker VM's disk (docker), measured with df.",
+      "description": "The host's disk (host) and Docker's disk (docker), measured with df.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

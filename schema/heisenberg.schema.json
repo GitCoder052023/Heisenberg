@@ -838,7 +838,7 @@
           "x-hb-env": "HB_RUNNERS_NAME"
         },
         "labels": {
-          "description": "The labels jobs reach them by. Default: self-hosted, linux, arm64, hb-<app name>.",
+          "description": "The labels jobs reach them by. Default: self-hosted, linux, this machine's architecture (arm64 or x64), hb-<app name>.",
           "type": "array",
           "items": {
             "type": "string"
@@ -875,16 +875,22 @@
           "x-hb-join": " "
         },
         "version": {
-          "description": "GitHub's runner release. Bump it with both checksums.",
+          "description": "GitHub's runner release. Bump it with all three checksums.",
           "type": "string",
           "default": "2.338.2",
           "x-hb-env": "HB_RUNNERS_VERSION"
         },
         "sha256Linux": {
-          "description": "The Linux release tarball's SHA-256.",
+          "description": "The Linux arm64 release tarball's SHA-256.",
           "type": "string",
           "default": "670adb2f268fe21dcbb58b3db0e0aa9d5b3bddfe2c651481336e561ff86de945",
           "x-hb-env": "HB_RUNNERS_SHA256_LINUX"
+        },
+        "sha256LinuxX64": {
+          "description": "The Linux x64 release tarball's SHA-256, for runners on an x86_64 machine.",
+          "type": "string",
+          "default": "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40",
+          "x-hb-env": "HB_RUNNERS_SHA256_LINUX_X64"
         },
         "sha256Macos": {
           "description": "The macOS release tarball's SHA-256.",
@@ -898,7 +904,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {
-              "description": "Run the macOS runner. Needs runners.enabled.",
+              "description": "Run the macOS runner. Needs runners.enabled, and macOS.",
               "type": "boolean",
               "default": false,
               "x-hb-env": "HB_RUNNERS_MACOS"

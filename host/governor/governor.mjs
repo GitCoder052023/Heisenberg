@@ -3,7 +3,7 @@
  * ============================================================================
  * Heisenberg resource governor
  * ============================================================================
- * Lets the backend share the Mac with the person using it. Every few seconds it
+ * Lets the backend share the machine with whoever uses it. Every few seconds it
  * measures how much CPU the rest of the machine is using (a build, a game, a
  * video call, the CI runners) and how much memory is free, and:
  *
@@ -16,20 +16,33 @@
  *      or caches can follow it; one that ignores it is still capped by (1).
  *
  * Policy: host/governor/policy.mjs (pure, tested). Runs as the launchd agent
- * <HB_AGENT_PREFIX>.governor (hb agents install); needs only Node and the
- * Docker socket.
+ * (macOS) or systemd user unit (Linux) <HB_AGENT_PREFIX>.governor (hb agents
+ * install); needs only Node and the Docker socket, no npm packages.
+ *
+ * Measured per platform:
+ *   CPU      os.cpus() on both
+ *   memory   macOS: kern.memorystatus_level (what memory_pressure calls "free
+ *            percentage"). Linux: MemAvailable / MemTotal from /proc/meminfo,
+ *            and memory stalls from /proc/pressure/memory where the kernel has
+ *            PSI (4.20+; some distributions boot with psi=0, and then only
+ *            meminfo counts).
  *
  *   node governor.mjs                      run (the agent)
  *   node governor.mjs --once --dry-run     one measurement, change nothing, print it
  *   node governor.mjs --status             what it last decided
  *
- * Settings (environment; the launchd agent passes them from heisenberg.json):
+ * Settings (environment; the agent passes them from heisenberg.json):
  *   HB_APP_CPUS            ceiling (default 4)      HB_APP_CPUS_MIN   floor (default 1)
  *   HB_APP_MEMORY          memory ceiling (default 2g)
  *   HB_HOST_RESERVE_CPUS   cores kept free for the machine's owner (default 2)
  *   HB_COMPOSE_PROJECT     the app's compose project
  *   HB_STATE               where budget/budget.json is written
- *   HB_GOVERNOR_INTERVAL_MS  (default 5000)        DOCKER_SOCKET (default /var/run/docker.sock)
+ *   HB_GOVERNOR_INTERVAL_MS  (default 5000)
+ *   DOCKER_SOCKET          the Docker API socket. Unset: a unix:// DOCKER_HOST,
+ *                          else ~/.docker/run/docker.sock then /var/run/docker.sock
+ *                          on macOS; /var/run/docker.sock, then
+ *                          $XDG_RUNTIME_DIR/docker.sock (rootless), then
+ *                          ~/.docker/desktop/docker.sock on Linux
  * ============================================================================
  */
 import fs from 'node:fs';
@@ -37,7 +50,18 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DEFAULTS, busyCores, containerCores, nextCpuBudget, nextMemoryBudget } from './policy.mjs';
+import {
+  DEFAULTS,
+  busyCores,
+  containerCores,
+  freeMemoryPct,
+  memoryStalled,
+  nextCpuBudget,
+  nextMemoryBudget,
+  parseMeminfo,
+  parsePressure,
+  pickDockerSocket,
+} from './policy.mjs';
 
 const argv = process.argv.slice(2);
 const opt = (name) => {
@@ -64,7 +88,18 @@ const cfg = {
   reserveCpus: num(process.env.HB_HOST_RESERVE_CPUS, DEFAULTS.reserveCpus),
   maxMemoryMb: memoryMb(process.env.HB_APP_MEMORY, DEFAULTS.maxMemoryMb),
 };
-const SOCKET = process.env.DOCKER_SOCKET || '/var/run/docker.sock';
+const SOCKET = pickDockerSocket({
+  env: process.env,
+  platform: process.platform,
+  home: os.homedir(),
+  exists: (p) => {
+    try {
+      return fs.statSync(p).isSocket();
+    } catch {
+      return false;
+    }
+  },
+});
 const BUDGET_FILE =
   opt('budget-file') || path.join(process.env.HB_STATE || path.join(os.homedir(), '.heisenberg', 'app', 'state'), 'budget', 'budget.json');
 const PROJECT = process.env.HB_COMPOSE_PROJECT || 'hb-app';
@@ -107,15 +142,21 @@ async function targets() {
     .map((c) => c.Names[0].replace(/^\//, ''));
 }
 
-/** Free memory on the host, percent. */
-function hostFreePct() {
+/** The host's memory: free percentage, and (Linux, with PSI) whether tasks stall on it. */
+function hostMemory() {
   if (process.platform === 'darwin') {
     // What macOS's own memory_pressure reports as "free percentage".
-    return Number(execFileSync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level'], { encoding: 'utf8' }).trim());
+    const level = Number(execFileSync('/usr/sbin/sysctl', ['-n', 'kern.memorystatus_level'], { encoding: 'utf8' }).trim());
+    return { freePct: level, stalled: false, stallPct: null };
   }
-  const info = fs.readFileSync('/proc/meminfo', 'utf8');
-  const kb = (k) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(info)?.[1] || 0);
-  return (kb('MemAvailable') / Math.max(1, kb('MemTotal'))) * 100;
+  const freePct = freeMemoryPct(parseMeminfo(fs.readFileSync('/proc/meminfo', 'utf8')));
+  let psi = null;
+  try {
+    psi = parsePressure(fs.readFileSync('/proc/pressure/memory', 'utf8'));
+  } catch {
+    // No PSI (an older kernel, or booted with psi=0): MemAvailable alone decides.
+  }
+  return { freePct, stalled: memoryStalled(psi, cfg), stallPct: psi ? psi.some.avg10 : null };
 }
 
 function containerMemoryMb(stats) {
@@ -164,8 +205,9 @@ async function tick() {
 
   const now = Date.now();
   const cpu = nextCpuBudget({ hostCores: cpusNow.length, hostBusyCores: hostBusy, apiCores, now }, cpuState, cfg);
-  const freePct = hostFreePct();
-  const mem = nextMemoryBudget({ hostFreePct: freePct, apiMemoryMb }, memState, cfg);
+  const memory = hostMemory();
+  const freePct = memory.freePct;
+  const mem = nextMemoryBudget({ hostFreePct: freePct, stalled: memory.stalled, apiMemoryMb }, memState, cfg);
   const changed = cpu.cpus !== cpuState.applied || mem.memoryPressure !== memState.pressure;
   cpuState = cpu.state;
   memState = mem.state;
@@ -189,6 +231,7 @@ async function tick() {
       othersCores: +cpu.others.toFixed(2),
       reserveCpus: cfg.reserveCpus,
       freeMemoryPct: +freePct.toFixed(1),
+      ...(memory.stallPct === null ? {} : { memoryStallPct: memory.stallPct }),
     },
     api: { containers: names, cores: +apiCores.toFixed(2), memoryMb: Math.round(apiMemoryMb) },
   };
@@ -208,6 +251,7 @@ function printStatus() {
     console.log(
       `API ceiling ${b.cpus} CPUs / ${b.memoryMb} MB; host busy ${b.host.busyCores} of ${b.host.cores} cores ` +
         `(others ${b.host.othersCores}, ${b.host.reserveCpus} kept free); ${b.host.freeMemoryPct}% memory free` +
+        `${b.host.memoryStallPct === undefined ? '' : ` (stalled ${b.host.memoryStallPct}% of the last 10s)`}` +
         `${b.memoryPressure ? ' -- MEMORY PRESSURE' : ''}; ${age}s ago${stale}`
     );
   } catch {

@@ -1,0 +1,13 @@
+# Heisenberg: auto-deploy poll for __APP_NAME__ (hb watch). Rendered by hb agents install.
+# Started by __LABEL__.timer; "inactive" between polls is normal.
+[Unit]
+Description=Heisenberg auto-deploy poll for __APP_NAME__ (hb watch)
+
+[Service]
+# One poll per start. A oneshot has no start timeout by default, so a deploy
+# the poll starts is never cut short.
+Type=oneshot
+ExecStart="__HB_BIN__" --no-color --config "__CONFIG_FILE__" watch
+Environment="PATH=__PATH__"
+StandardOutput=append:__LOG_DIR__/watch.log
+StandardError=append:__LOG_DIR__/watch.log

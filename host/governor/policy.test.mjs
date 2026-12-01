@@ -1,7 +1,19 @@
 // node --test host/governor/policy.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULTS, busyCores, containerCores, nextCpuBudget, nextMemoryBudget, smooth } from './policy.mjs';
+import {
+  DEFAULTS,
+  busyCores,
+  containerCores,
+  freeMemoryPct,
+  memoryStalled,
+  nextCpuBudget,
+  nextMemoryBudget,
+  parseMeminfo,
+  parsePressure,
+  pickDockerSocket,
+  smooth,
+} from './policy.mjs';
 
 const cfg = { ...DEFAULTS, minCpus: 1, maxCpus: 4, reserveCpus: 2, raiseCooldownMs: 20000, stepCpus: 0.5 };
 
@@ -59,4 +71,75 @@ test('busyCores and containerCores read their samples', () => {
   const s = (cpu, sys) => ({ cpu_stats: { cpu_usage: { total_usage: cpu }, system_cpu_usage: sys, online_cpus: 4 } });
   assert.equal(containerCores(s(0, 0), s(50, 100)), 2);
   assert.equal(containerCores(null, s(1, 1)), 0);
+});
+
+// --- Linux ------------------------------------------------------------------------
+
+const MEMINFO = `MemTotal:       16330000 kB
+MemFree:          812000 kB
+MemAvailable:    3266000 kB
+Buffers:          120000 kB
+Cached:          2400000 kB
+`;
+
+test('Linux free memory is MemAvailable over MemTotal, not MemFree', () => {
+  const m = parseMeminfo(MEMINFO);
+  assert.deepEqual(m, { totalKb: 16330000, availableKb: 3266000 });
+  assert.equal(freeMemoryPct(m), 20);
+  assert.equal(freeMemoryPct(parseMeminfo('')), 100, 'an unreadable meminfo never invents pressure');
+  assert.equal(freeMemoryPct({ totalKb: 100, availableKb: 150 }), 100);
+});
+
+const PSI = (some, full = 0) =>
+  `some avg10=${some} avg60=1.00 avg300=0.50 total=123456\nfull avg10=${full} avg60=0.00 avg300=0.00 total=999\n`;
+
+test('pressure stall information is read from /proc/pressure/memory', () => {
+  const p = parsePressure(PSI('12.50', '3.25'));
+  assert.equal(p.some.avg10, 12.5);
+  assert.equal(p.some.avg60, 1);
+  assert.equal(p.full.avg10, 3.25);
+  assert.equal(parsePressure(''), null, 'no PSI on this kernel');
+  assert.equal(parsePressure('garbage'), null);
+  assert.equal(memoryStalled(parsePressure(PSI('12.50')), cfg), true);
+  assert.equal(memoryStalled(parsePressure(PSI('0.40')), cfg), false);
+  assert.equal(memoryStalled(null, cfg), false, 'without PSI, meminfo alone decides');
+});
+
+test('memory stalls are pressure even with memory available, and hold it until they stop', () => {
+  let m = nextMemoryBudget({ hostFreePct: 60, stalled: true, apiMemoryMb: 900 }, { pressure: false }, cfg);
+  assert.equal(m.memoryPressure, true);
+  assert.equal(m.memoryMb, 900);
+  m = nextMemoryBudget({ hostFreePct: 60, stalled: true, apiMemoryMb: 900 }, m.state, cfg);
+  assert.equal(m.memoryPressure, true, 'still stalling');
+  m = nextMemoryBudget({ hostFreePct: 60, stalled: false, apiMemoryMb: 900 }, m.state, cfg);
+  assert.equal(m.memoryPressure, false);
+  m = nextMemoryBudget({ hostFreePct: 60, apiMemoryMb: 900 }, { pressure: false }, cfg);
+  assert.equal(m.memoryPressure, false, 'macOS passes no stall reading at all');
+});
+
+test('the Docker socket is found where each platform keeps it', () => {
+  const at = (...present) => (p) => present.includes(p);
+  assert.equal(pickDockerSocket({ env: { DOCKER_SOCKET: '/x.sock' }, platform: 'linux', exists: at() }), '/x.sock');
+  assert.equal(pickDockerSocket({ env: { DOCKER_HOST: 'unix:///run/user/1000/docker.sock' }, platform: 'linux' }), '/run/user/1000/docker.sock');
+  assert.equal(
+    pickDockerSocket({ env: { DOCKER_HOST: 'tcp://10.0.0.1:2375' }, platform: 'linux', exists: at('/var/run/docker.sock') }),
+    '/var/run/docker.sock',
+    'only a unix socket can be used'
+  );
+  assert.equal(pickDockerSocket({ platform: 'linux', home: '/home/a', exists: at('/var/run/docker.sock') }), '/var/run/docker.sock');
+  assert.equal(
+    pickDockerSocket({ env: { XDG_RUNTIME_DIR: '/run/user/1000' }, platform: 'linux', home: '/home/a', exists: at('/run/user/1000/docker.sock') }),
+    '/run/user/1000/docker.sock',
+    'rootless Docker'
+  );
+  assert.equal(
+    pickDockerSocket({ platform: 'linux', home: '/home/a', exists: at('/home/a/.docker/desktop/docker.sock') }),
+    '/home/a/.docker/desktop/docker.sock',
+    'Docker Desktop for Linux'
+  );
+  assert.equal(
+    pickDockerSocket({ platform: 'darwin', home: '/Users/a', exists: at('/Users/a/.docker/run/docker.sock', '/var/run/docker.sock') }),
+    '/Users/a/.docker/run/docker.sock'
+  );
+  assert.equal(pickDockerSocket({ platform: 'linux', home: '/home/a' }), '/var/run/docker.sock', 'nothing found: the usual path');
 });

@@ -51,8 +51,14 @@ _mcp_config() {
 
   local hb="${HB_HOME}/bin/hb" cfg="${HB_CONFIG_FILE}"
   # Apps started from the Dock (Claude Desktop, Cursor) get a PATH without
-  # Homebrew, so `hb mcp` would not find node. Their entry carries one.
-  local path="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" node_bin node_dir
+  # Homebrew, and ones started from a Linux desktop launcher one without nvm's
+  # or ~/.local/bin, so `hb mcp` would not find node. Their entry carries one.
+  local path node_bin node_dir
+  if hb_is_linux; then
+    path="/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin"
+  else
+    path="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+  fi
   node_bin="$(command -v "${HB_NODE_BIN}" 2>/dev/null || true)"
   if [[ -n "${node_bin}" ]]; then
     node_dir="$(dirname "${node_bin}")"

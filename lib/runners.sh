@@ -1,15 +1,16 @@
-# CI runners on demand: GitHub Actions self-hosted runners on this Mac.
+# CI runners on demand: GitHub Actions self-hosted runners on this machine.
 # shellcheck shell=bash
 #
-# Production is the steady state on this Mac; CI is a visitor. Runners are
+# Production is the steady state on this machine; CI is a visitor. Runners are
 # started only while GitHub has a run queued or in progress for HB_GITHUB_REPO
 # and stopped HB_RUNNERS_IDLE_MINUTES after the last one finished, by
 # hb_runners_autoscale, which hb watch calls every poll. Nobody has to remember
 # to start or stop them, and two runs at once share them rather than one
 # stopping them under the other.
 #
-# Linux jobs run in HB_RUNNERS_COUNT capped containers; an optional native
-# macOS runner takes jobs that need macOS itself. Both run the guard hooks in
+# Linux jobs run in HB_RUNNERS_COUNT capped containers, on macOS (Docker
+# Desktop) and on Linux alike; an optional native macOS runner, on a Mac only,
+# takes jobs that need macOS itself. Both run the guard hooks in
 # ci-runner/hooks before and after every job (see ci-runner/README.md).
 #
 # Nothing here registers a runner without a fresh registration token, minted
@@ -19,7 +20,7 @@
 hb_use state github
 
 HB_RUNNER_SOURCES="${HB_HOME}/ci-runner"
-# Internal names, derived from the app so two apps on one Mac never collide.
+# Internal names, derived from the app so two apps on one machine never collide.
 HB_RUNNER_IMAGE="hb-${HB_APP_NAME}-runner:latest"
 HB_RUNNER_CONTAINER="hb-${HB_APP_NAME}-runner"   # runner i is ...-runner-i
 HB_RUNNER_NETWORK="hb-${HB_APP_NAME}-ci"
@@ -76,10 +77,14 @@ hb_runners_build() {
   # Explicit failure handling throughout this file: autoscale runs these in a
   # subshell under `if !`, where bash ignores set -e, so a failed step would
   # otherwise carry on regardless (and start runners on no image at all).
+  # Both checksums: the image is built for the daemon's own architecture
+  # (arm64 on a Mac or an ARM server, x64 on most Linux machines) and the
+  # Dockerfile takes the one that matches what it downloads.
   if ! _hb_runners_docker build --pull \
       --label "${HB_RUNNER_SOURCES_LABEL}=$(hb_runners_sources_mtime)" \
       --build-arg "RUNNER_VERSION=${HB_RUNNERS_VERSION}" \
-      --build-arg "RUNNER_SHA256=${HB_RUNNERS_SHA256_LINUX}" \
+      --build-arg "RUNNER_SHA256_ARM64=${HB_RUNNERS_SHA256_LINUX}" \
+      --build-arg "RUNNER_SHA256_X64=${HB_RUNNERS_SHA256_LINUX_X64}" \
       --build-arg "EXTRA_PACKAGES=${HB_RUNNERS_PACKAGES}" \
       -t "${HB_RUNNER_IMAGE}" "${HB_RUNNER_SOURCES}" 2>&1 | hb_indent; then
     hb_fail "the runner image did not build"
@@ -139,8 +144,11 @@ hb_runners_forget_offline() {
 
 # --- Starting and stopping ---------------------------------------------------------
 # Production's readiness, as a runner container reaches it: the admin port is
-# published on the Mac's loopback, which Docker Desktop exposes to containers
-# as host.docker.internal.
+# published on the host's loopback, which Docker Desktop (macOS and Linux)
+# exposes to containers as host.docker.internal. Docker Engine does not: there
+# --add-host host-gateway (below) names the host's bridge address, which reaches
+# a port published on 127.0.0.1 only if the gateway also listens there (see
+# docs/linux.md).
 hb_runners_prod_url() { echo "http://host.docker.internal:${HB_ADMIN_PORT}${HB_READY_PATH}"; }
 
 _hb_runners_start_one() {   # i token
@@ -159,7 +167,12 @@ _hb_runners_start_one() {   # i token
   #
   # The production state directory is mounted read-only: the guards read the
   # deploy lock and the disk through it, and the cleanup reads which image tags
-  # production needs. Nothing in a job can write production's state.
+  # production needs. Nothing in a job can write production's state. The guard
+  # is told it must be a mount (HB_GUARD_REQUIRE_MOUNT), so a container started
+  # without it refuses jobs instead of measuring its own overlay disk.
+  #
+  # /var/run/docker.sock is the daemon's own path on every platform: Docker
+  # Desktop maps it to its VM's socket, Docker Engine has it there.
   #
   # The token is passed in the environment, used once by the entrypoint and
   # dropped from what the runner and its jobs inherit.
@@ -185,6 +198,7 @@ _hb_runners_start_one() {   # i token
     -e "HB_JOB_LABEL=${HB_JOB_LABEL}" \
     -e "HB_JOB_OWNER_LABEL=$(hb_runners_owner_label "${name}")" \
     -e "HB_GUARD_STATE=/host-state" \
+    -e "HB_GUARD_REQUIRE_MOUNT=1" \
     -e "HB_GUARD_MIN_FREE_GB=${HB_RUNNERS_MIN_FREE_GB}" \
     -e "HB_GUARD_LOCK_WAIT_SECONDS=${HB_RUNNERS_LOCK_WAIT_SECONDS}" \
     -e "HB_GUARD_PROD_URL=$(hb_runners_prod_url)" \
@@ -261,7 +275,9 @@ hb_runners_down() {
 # launchd through the runner's own svc.sh) and then started and stopped by
 # autoscale with the Linux runners.
 
-hb_runners_macos_installed() { [[ -f "${HB_RUNNERS_MACOS_DIR}/.runner" ]]; }
+# Never true on Linux, whatever is on disk: autoscale and down then leave the
+# native runner's code paths alone there.
+hb_runners_macos_installed() { hb_is_macos && [[ -f "${HB_RUNNERS_MACOS_DIR}/.runner" ]]; }
 
 hb_runners_macos_running() {
   pgrep -f "${HB_RUNNERS_MACOS_DIR}/bin/Runner.Listener" >/dev/null 2>&1
@@ -278,6 +294,7 @@ ACTIONS_RUNNER_HOOK_JOB_COMPLETED=${HB_RUNNER_SOURCES}/hooks/job-completed.sh
 HB_JOB_LABEL=${HB_JOB_LABEL}
 HB_JOB_OWNER_LABEL=$(hb_runners_owner_label "${name}")
 HB_GUARD_STATE=${HB_STATE}
+HB_GUARD_REQUIRE_MOUNT=0
 HB_GUARD_MIN_FREE_GB=${HB_RUNNERS_MIN_FREE_GB}
 HB_GUARD_LOCK_WAIT_SECONDS=${HB_RUNNERS_LOCK_WAIT_SECONDS}
 HB_GUARD_PROD_URL=http://127.0.0.1:${HB_ADMIN_PORT}${HB_READY_PATH}
@@ -290,7 +307,14 @@ ENV
 
 _hb_runners_svc() { (cd "${HB_RUNNERS_MACOS_DIR}" && ./svc.sh "$@"); }
 
+# The native runner is macOS only; on Linux every subcommand says so plainly
+# rather than failing on a missing svc.sh or a launchd it cannot find.
+hb_runners_require_macos() {
+  hb_is_macos || hb_fail "the native macOS runner needs macOS; this is $(hb_os_name), where the Linux runners (hb runners up) take every job"
+}
+
 hb_runners_macos() {   # start | stop | status
+  hb_runners_require_macos
   hb_runners_macos_installed || hb_fail "no macOS runner at ${HB_RUNNERS_MACOS_DIR}; run: hb runners macos install"
   case "$1" in
     start)  _hb_runners_macos_env; _hb_runners_svc start ;;
@@ -300,7 +324,7 @@ hb_runners_macos() {   # start | stop | status
 }
 
 hb_runners_macos_install() {
-  [[ "$(uname -s)" == "Darwin" ]] || hb_fail "the native runner is for macOS; run it on the Mac"
+  hb_runners_require_macos
   if hb_runners_macos_installed; then
     hb_info "already installed at ${HB_RUNNERS_MACOS_DIR}"
     return 0
@@ -314,7 +338,7 @@ hb_runners_macos_install() {
   curl -fsSL -o "${tarball}" \
     "https://github.com/actions/runner/releases/download/v${HB_RUNNERS_VERSION}/actions-runner-osx-arm64-${HB_RUNNERS_VERSION}.tar.gz" \
     || hb_fail "download failed"
-  if ! echo "${HB_RUNNERS_SHA256_MACOS}  ${tarball}" | shasum -a 256 -c - >/dev/null 2>&1; then
+  if [[ "$(hb_sha256 "${tarball}")" != "${HB_RUNNERS_SHA256_MACOS}" ]]; then
     rm -f "${tarball}"
     hb_fail "checksum mismatch on the runner tarball; not unpacking it (HB_RUNNERS_SHA256_MACOS)"
   fi
@@ -342,6 +366,7 @@ hb_runners_macos_install() {
 }
 
 hb_runners_macos_uninstall() {
+  hb_runners_require_macos
   hb_runners_macos_installed || { hb_info "no macOS runner at ${HB_RUNNERS_MACOS_DIR}"; return 0; }
   hb_step "Removing $(hb_runners_macos_name)"
   _hb_runners_svc stop >/dev/null 2>&1 || true

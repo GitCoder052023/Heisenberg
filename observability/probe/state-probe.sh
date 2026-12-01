@@ -9,10 +9,11 @@
 # Disks are measured with df, not node_exporter's filesystem collector: through
 # Docker Desktop's virtiofs the Mac's disk reports a block size 256x its
 # fragment size, and the collector multiplies by the wrong one (it once read
-# 23.9 TB free on a 494 GB disk). df gets it right.
+# 23.9 TB free on a 494 GB disk). df gets it right, on Docker Engine too.
 #
-#   /textfile    a Docker volume, so it sits on the Docker VM's disk   -> disk="docker"
-#   /hb-state    HB_STATE, read-only, on the Mac's data volume          -> disk="host"
+#   /textfile    a Docker volume, so it sits on Docker's disk: the VM's on
+#                Docker Desktop, Docker's data root on Engine      -> disk="docker"
+#   /hb-state    HB_STATE, read-only, on the host's own disk        -> disk="host"
 #                and what hb deploy, rollback, pause and the watcher leave
 #                behind. Only the state directory is mounted, never HB_ROOT,
 #                which also holds the app's secrets.

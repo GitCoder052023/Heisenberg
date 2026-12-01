@@ -1,9 +1,10 @@
 # CI runners on demand (optional module)
 
-GitHub Actions self-hosted runners on the Mac that serves production, for the
-app's own repository (`source.githubRepo`). They exist only while GitHub has a run
-queued or in progress, so CI costs nothing, builds on the same arm64 machine
-that builds the production image, and never runs unattended.
+GitHub Actions self-hosted runners on the machine that serves production (a Mac
+or a Linux server), for the app's own repository (`source.githubRepo`). They
+exist only while GitHub has a run queued or in progress, so CI costs nothing,
+builds on the same machine -- and architecture, arm64 or x64 -- that builds the
+production image, and never runs unattended.
 
 Off by default. Turn it on in `heisenberg.json`:
 
@@ -16,14 +17,16 @@ Off by default. Turn it on in `heisenberg.json`:
 ```
 
 `count` is how many Linux runners take jobs side by side; `macos.enabled` adds
-a native macOS runner (install it once with `hb runners macos install`).
+a native macOS runner (install it once with `hb runners macos install`). The
+native runner is macOS only: on Linux `hb config --check` refuses
+`macos.enabled`, and `hb runners macos ...` says so.
 
 and send jobs to them:
 
 ```yaml
 jobs:
   test:
-    runs-on: [self-hosted, linux, arm64, hb-<app>]     # runners.labels
+    runs-on: [self-hosted, linux, arm64, hb-<app>]     # runners.labels; x64 on an x86_64 machine
 ```
 
 `gh` must be signed in (`gh auth login`) as an admin of the repository: it mints
@@ -43,8 +46,9 @@ hb runners macos install | uninstall | status
 
 ## On demand, never left running
 
-`hb watch` (the launchd agent, every `autoDeploy.intervalSeconds`) calls `autoscale`
-first, also while auto-deploy is paused or the Mac is offline:
+`hb watch` (the launchd agent on macOS, the systemd user unit on Linux, every
+`autoDeploy.intervalSeconds`) calls `autoscale` first, also while auto-deploy is
+paused or the backend is offline:
 
 | GitHub says | autoscale does |
 | --- | --- |
@@ -65,9 +69,10 @@ a reboot would only try to re-register with an expired token.
 ## What keeps CI off production's toes
 
 **Caps.** Each Linux runner is capped at `runners.memory` (swap pinned to the
-same value, so a job that wants more is killed instead of swapping the Mac to a
-halt) and `runners.cpus`. Size them so `COUNT x MEMORY` plus twice
-`resources.memory` (a deploy runs two copies) fits in Docker's VM. Containers a job
+same value, so a job that wants more is killed instead of swapping the machine
+to a halt) and `runners.cpus`. Size them so `COUNT x MEMORY` plus twice
+`resources.memory` (a deploy runs two copies) fits in Docker's VM (on Docker
+Engine, in the machine's memory). Containers a job
 boots through the socket run beside the runner and need caps of their own.
 
 **Guards a workflow cannot skip.** The checks are runner hooks
@@ -79,7 +84,8 @@ cancelled job still gets its cleanup.
 
 | Condition | What happens | Why |
 | --- | --- | --- |
-| Under `runners.minFreeGb` free | refused | A build that fills the disk takes production with it. `df` runs on the read-only bind mount of `$HB_STATE`, so it measures the Mac, not the container |
+| `$HB_STATE` not a mount, in a container | refused | Without the bind mount, `df` would measure the container's own overlay: plenty of room while the host is full. Read from `/proc/self/mountinfo` (or `mountpoint`); `hb runners up` sets `HB_GUARD_REQUIRE_MOUNT=1`, the native macOS runner `0` |
+| Under `runners.minFreeGb` free | refused | A build that fills the disk takes production with it. `df` runs on the read-only bind mount of `$HB_STATE`, so it measures the host, not the container |
 | `$HB_STATE/deploy.lock` held | **waits** up to `runners.lockWaitSeconds`, then refused with the holder's pid | A deploy competes for the same daemon and disk, and usually finishes in minutes. Refusing at once failed the second of two concurrent releases for no reason of its own |
 | Production not ready across 4 probes, 10 s apart | refused | Adding a build to an unwell host is the wrong move, and a red CI run would bury the real problem. One missed probe (a cutover, a busy second) is not "unwell" |
 | Docker not answering | refused | Nothing downstream would work |
@@ -129,7 +135,7 @@ each container as `RUNNER_TOKEN`, used once by the entrypoint to register, and
 then unset, so neither the runner nor any job inherits it. hb never writes it to
 a file. It does remain in the container's configuration (`docker inspect`) until
 the container is removed, readable to anyone with access to the Docker socket --
-who can already do anything on this Mac -- and expires within the hour.
+who can already do anything on this machine -- and expires within the hour.
 
 The runner keeps its own credentials (`.runner`, `.credentials`) inside the
 container, as any self-hosted runner does. `hb runners down` removes the
@@ -155,6 +161,21 @@ start, because a copy written once at install once kept an old runner on
 settings that had since changed. If launchd starts it at login, autoscale stops
 it again once idle.
 
+## On Linux
+
+The Linux runners work the same on a Linux host, with Docker Engine or Docker
+Desktop for Linux:
+
+* The image is built for the daemon's architecture: arm64 checks against
+  `runners.sha256Linux`, x64 against `runners.sha256LinuxX64`.
+* The socket mounted into each runner is `/var/run/docker.sock`, the daemon's
+  own path on Docker Engine and Docker Desktop alike.
+* Runners reach production's readiness as `host.docker.internal`, which
+  `--add-host host.docker.internal:host-gateway` defines on Docker Engine.
+  Engine maps that name to the host's bridge address, not its loopback, so a
+  port published on `127.0.0.1` only is not reachable through it; see
+  `docs/linux.md` for what the guard needs there.
+
 ## Troubleshooting
 
 **"A session for this runner already exists."** A container was replaced
@@ -177,7 +198,7 @@ running a stale copy of the guards quietly is the one thing it must not do.
 
 | Path | What |
 | --- | --- |
-| `Dockerfile` | The Linux runner: GitHub's release, checksum-pinned, plus the Docker CLI and gh |
+| `Dockerfile` | The Linux runner (arm64 or x64): GitHub's release, checksum-pinned, plus the Docker CLI and gh |
 | `entrypoint.sh` | Registers on start, unregisters on stop, drops the token, fixes socket and volume ownership |
 | `hooks/job-started.sh` | The guards; fail the job when the host is not safe |
 | `hooks/job-completed.sh` | The cleanup; two markers, no compose projects, bounded images and cache |

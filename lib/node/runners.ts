@@ -30,6 +30,8 @@ export async function runnersState(gh: GitHub, s: Settings): Promise<RunnersStat
           const res = await run(s.docker, ['inspect', '-f', '{{.State.Status}} since {{.State.StartedAt}}', r.container], { timeoutMs: 5_000 });
           return res.ok ? `container ${res.stdout.trim()}` : 'not running';
         }
+        // The native runner is a macOS launchd service; there is none on Linux.
+        if (process.platform !== 'darwin') return 'not available on this platform';
         const res = await run('/bin/sh', ['-c', 'launchctl list | grep -F "$1" | head -1', 'sh', `actions.runner`], { timeoutMs: 5_000 });
         const line = res.stdout.trim();
         if (!line) return 'launchd service not loaded';

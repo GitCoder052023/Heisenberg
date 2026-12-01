@@ -76,7 +76,7 @@ a manifest holds only what is particular to your app.
 | `observability` | The monitoring stack (`hb obs`) |
 | `edge` | The optional Cloudflare Worker (`hb edge`) |
 | `runners` | On-demand self-hosted CI runners (`hb runners`) |
-| `paths`, `stack`, `tunnel`, `launchd`, `bin`, `doctor` | Where things live on this Mac and what they are called. The defaults suit almost everyone |
+| `paths`, `stack`, `tunnel`, `agents`, `bin`, `doctor` | Where things live on this machine and what they are called. The defaults suit almost everyone |
 
 ## Types
 
@@ -141,7 +141,7 @@ Exported, it wins over the manifest for that command:
 HB_SOAK_SECONDS=10 hb deploy
 ```
 
-The launchd agents do not see your shell's environment, so anything that must
+The background agents (launchd on macOS, systemd on Linux) do not see your shell's environment, so anything that must
 hold for auto-deploy belongs in the manifest.
 
 `hb config` prints every setting as it is in effect, by variable name.

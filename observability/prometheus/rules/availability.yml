@@ -30,7 +30,7 @@ groups:
         for: 2m
         labels: { severity: critical, incident: app }
         annotations:
-          summary: "The app is not ready on this Mac"
+          summary: "The app is not ready on this host"
           description: "Readiness on the gateway's admin port has failed for 2 minutes. The process may be alive, but a dependency it checks is not."
           first_response: "hb status ; hb logs app --since 15m. The readiness answer usually names the dependency."
 
@@ -58,5 +58,5 @@ groups:
         labels: { severity: warning, incident: external }
         annotations:
           summary: "{{ $labels.instance }} is not answering"
-          description: "A URL in HB_OBS_PROBE_URLS has failed its probe for 10 minutes. This Mac does not serve it; it is watched, not owned."
+          description: "A URL in HB_OBS_PROBE_URLS has failed its probe for 10 minutes. This host does not serve it; it is watched, not owned."
           first_response: "Open {{ $labels.instance }} in a browser, then check whoever hosts it."

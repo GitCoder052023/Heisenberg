@@ -69,7 +69,7 @@
     {
       "type": "stat",
       "title": "Free space",
-      "description": "host is the Mac's data volume (HB_ROOT); docker is the Docker VM's disk image.",
+      "description": "host is the host's own disk (HB_ROOT); docker is Docker's (the VM's disk image on Docker Desktop, the data root on Docker Engine).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

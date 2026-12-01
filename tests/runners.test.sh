@@ -252,7 +252,9 @@ test_up_rebuilds_an_image_older_than_its_sources() {
   run "${HB}" runners up
   assert_rc 0
   assert_contains "$(calls docker)" "build --pull --label io.heisenberg.runner-sources="
-  assert_contains "$(calls docker)" "--build-arg RUNNER_SHA256=670adb2f"
+  # Both architectures' checksums; the image takes the one it downloads.
+  assert_contains "$(calls docker)" "--build-arg RUNNER_SHA256_ARM64=670adb2f"
+  assert_contains "$(calls docker)" "--build-arg RUNNER_SHA256_X64=baebf204"
   # The build precedes the first runner.
   assert_eq "build" "$(calls docker | grep -E '^(build|run) ' | head -1 | cut -d' ' -f1)"
 }
@@ -302,6 +304,9 @@ test_runner_containers_are_capped_and_carry_no_reaping_markers() {
   assert_contains "${r}" "--cpus 2.5"
   assert_contains "${r}" "--restart no"
   assert_contains "${r}" "${STATE_DIR}:/host-state:ro"
+  assert_contains "${r}" "-e HB_GUARD_REQUIRE_MOUNT=1" "a container must refuse jobs without the state mount"
+  assert_contains "${r}" "--add-host host.docker.internal:host-gateway"
+  assert_contains "${r}" "-v /var/run/docker.sock:/var/run/docker.sock"
   assert_contains "${r}" "-e HB_JOB_LABEL=io.heisenberg.ci-job=true"
   assert_contains "${r}" "-e HB_JOB_OWNER_LABEL=io.heisenberg.ci-runner=demo-mac-1"
   assert_contains "${r}" "-e HB_GUARD_PROD_URL=http://host.docker.internal:8091/ready"
@@ -387,6 +392,7 @@ _macos_dir() {   # a runner that is already installed, with a recording svc.sh
 
 test_macos_runner_starts_with_the_others_and_rewrites_its_env() {
   _need_jq || return 0
+  export HB_OS=darwin
   _rn "HB_RUNNERS_MACOS=on"
   local d; d="$(_macos_dir)"
   echo "HB_GUARD_REAP=1" >"${d}/.env"   # an older install's setting
@@ -401,10 +407,12 @@ test_macos_runner_starts_with_the_others_and_rewrites_its_env() {
   assert_contains "${env}" "ACTIONS_RUNNER_HOOK_JOB_STARTED=${HB_HOME}/ci-runner/hooks/job-started.sh"
   assert_contains "${env}" "HB_GUARD_STATE=${STATE_DIR}"
   assert_contains "${env}" "HB_GUARD_PROD_URL=http://127.0.0.1:8091/ready"
+  assert_contains "${env}" "HB_GUARD_REQUIRE_MOUNT=0" "the native runner reads the host's own directory"
 }
 
 test_macos_runner_left_running_after_a_reboot_is_stopped_when_idle() {
   _need_jq || return 0
+  export HB_OS=darwin
   _rn "HB_RUNNERS_MACOS=on"
   local d; d="$(_macos_dir)"
   stub pgrep 'exit 0'   # launchd started it at login; no Linux runner is up
@@ -428,7 +436,7 @@ _fake_runner_tarball() {   # -> path of a tarball shaped like GitHub's release
 
 test_macos_install_verifies_the_checksum_then_registers_stopped() {
   _need_jq || return 0
-  skip_unless_macos
+  export HB_OS=darwin
   local tgz sha; tgz="$(_fake_runner_tarball)"; sha="$(sha256_of "${tgz}")"
   _rn "HB_RUNNERS_MACOS=on" "HB_RUNNERS_SHA256_MACOS=${sha}"
   stub curl "prev=''; for a in \"\$@\"; do [[ \"\${prev}\" == -o ]] && cp '${tgz}' \"\${a}\"; prev=\"\${a}\"; done"
@@ -445,7 +453,7 @@ test_macos_install_verifies_the_checksum_then_registers_stopped() {
 
 test_macos_install_refuses_a_tarball_with_the_wrong_checksum() {
   _need_jq || return 0
-  skip_unless_macos
+  export HB_OS=darwin
   local tgz; tgz="$(_fake_runner_tarball)"
   _rn "HB_RUNNERS_MACOS=on" "HB_RUNNERS_SHA256_MACOS=$(printf '0%.0s' $(seq 64))"
   stub curl "prev=''; for a in \"\$@\"; do [[ \"\${prev}\" == -o ]] && cp '${tgz}' \"\${a}\"; prev=\"\${a}\"; done"
@@ -461,6 +469,10 @@ test_macos_install_refuses_a_tarball_with_the_wrong_checksum() {
 _guard() {   # a healthy host; tests break one thing
   export HB_GUARD_STATE="${WORK}/host-state"
   mkdir -p "${HB_GUARD_STATE}"
+  # A runner container with the state directory bind-mounted, as hb runners up
+  # starts it: the mount table (a fixture, on any platform) lists it.
+  export HB_GUARD_REQUIRE_MOUNT=1 HB_GUARD_MOUNTINFO="${WORK}/mountinfo"
+  _mounts / "${HB_GUARD_STATE}"
   export HB_GUARD_MIN_FREE_GB=25 HB_GUARD_PROD_URL="http://127.0.0.1:1/ready" \
          HB_GUARD_HEALTH_ATTEMPTS=3 HB_GUARD_HEALTH_RETRY_SECONDS=10 HB_GUARD_LOCK_WAIT_SECONDS=0 \
          HB_GUARD_REQUIRE_PROD=1 HB_GUARD_REQUIRE_DOCKER=1
@@ -476,6 +488,15 @@ _guard() {   # a healthy host; tests break one thing
 [[ -f '${WORK}/release-at' && \${t} -ge \$(cat '${WORK}/release-at') ]] && rm -rf '${HB_GUARD_STATE}/deploy.lock'
 exit 0"
   stub_recording docker "[[ \"\$1\" == info && -f '${WORK}/docker-down' ]] && exit 1; exit 0"
+}
+
+_mounts() {   # mount points... -> the mount table the guard reads, in mountinfo's format
+  local m i=20
+  : >"${HB_GUARD_MOUNTINFO}"
+  for m in "$@"; do
+    i=$((i + 1))
+    printf '%s 1 0:%s / %s ro,relatime - ext4 /dev/vda1 ro\n' "${i}" "${i}" "${m// /\\040}" >>"${HB_GUARD_MOUNTINFO}"
+  done
 }
 
 # -e is how the runner invokes hooks; without it a hook that dies on an empty
@@ -511,6 +532,49 @@ test_guard_refuses_when_the_state_directory_is_missing() {
   rm -rf "${HB_GUARD_STATE}"
   _started
   _refused "does not exist, so the host's free space cannot be checked"
+}
+
+test_guard_refuses_a_state_directory_that_is_not_a_mount() {
+  # Without the bind mount, df would measure the container's own overlay:
+  # plenty of room while the host is full.
+  _guard
+  _mounts / /etc/hostname
+  _started
+  _refused "exists but is not a mount, so it would measure this container's disk, not the host's"
+  assert_eq "" "$(calls docker)" "refused before anything else ran"
+}
+
+test_guard_finds_a_mount_point_with_a_space() {
+  _guard
+  export HB_GUARD_STATE="${WORK}/host state"
+  mkdir -p "${HB_GUARD_STATE}"
+  _mounts / "${WORK}/host" "${HB_GUARD_STATE}"
+  _started
+  assert_rc 0
+  assert_contains "${OUT}" "host guard passed"
+  _mounts / "${WORK}/host"
+  _started
+  _refused "is not a mount"
+}
+
+test_guard_falls_back_to_mountpoint_without_a_mount_table() {
+  _guard
+  export HB_GUARD_MOUNTINFO="${WORK}/no-such-table"
+  stub mountpoint 'exit 0'
+  _started
+  assert_rc 0
+  stub mountpoint 'exit 1'
+  _started
+  _refused "is not a mount"
+}
+
+test_guard_on_a_native_runner_needs_no_mount() {
+  _guard
+  export HB_GUARD_REQUIRE_MOUNT=0
+  _mounts /
+  _started
+  assert_rc 0
+  assert_contains "${OUT}" "host guard passed"
 }
 
 test_guard_waits_for_a_deploy_holding_the_lock_then_runs() {
@@ -744,18 +808,19 @@ test_runner_settings_are_validated() {
   write_config
   run env "HB_RUNNERS=yes" "HB_RUNNERS_COUNT=9" "HB_RUNNERS_IDLE_MINUTES=0" "HB_RUNNERS_MEMORY=lots" \
     "HB_RUNNERS_CPUS=four" "HB_RUNNERS_BUILD_CACHE=8" "HB_RUNNERS_LABELS=self-hosted, linux" \
-    "HB_RUNNERS_SHA256_LINUX=abc" "HB_RUNNERS_VERSION=latest" "HB_RUNNERS_PACKAGES=curl;rm" \
+    "HB_RUNNERS_SHA256_LINUX=abc" "HB_RUNNERS_SHA256_LINUX_X64=def" "HB_RUNNERS_VERSION=latest" "HB_RUNNERS_PACKAGES=curl;rm" \
     "HB_RUNNERS_NAME=my mac" "HB_RUNNERS_MIN_FREE_GB=-1" "${HB}" config --check
   assert_rc 1
   local e
   for e in "HB_RUNNERS='yes'" "HB_RUNNERS_COUNT='9'" "HB_RUNNERS_IDLE_MINUTES='0'" "HB_RUNNERS_MEMORY='lots'" \
-           "HB_RUNNERS_CPUS='four'" "HB_RUNNERS_BUILD_CACHE='8'" "HB_RUNNERS_LABELS=" "HB_RUNNERS_SHA256_LINUX='abc'" \
+           "HB_RUNNERS_CPUS='four'" "HB_RUNNERS_BUILD_CACHE='8'" "HB_RUNNERS_LABELS=" "HB_RUNNERS_SHA256_LINUX='abc'" "HB_RUNNERS_SHA256_LINUX_X64='def'" \
            "HB_RUNNERS_VERSION='latest'" "HB_RUNNERS_PACKAGES=" "HB_RUNNERS_NAME=" "HB_RUNNERS_MIN_FREE_GB='-1'"; do
     assert_contains "${OUT}" "${e}"
   done
 }
 
 test_macos_runner_needs_the_module_on() {
+  export HB_OS=darwin
   write_config "HB_RUNNERS_MACOS=on"
   run "${HB}" config --check
   assert_rc 1
@@ -768,4 +833,87 @@ test_runners_command_is_listed() {
   assert_contains "${OUT}" "runners"
   run "${HB}" help runners
   assert_contains "${OUT}" "hb runners status | up | down | autoscale"
+}
+
+# --- Linux -------------------------------------------------------------------------------
+
+test_macos_runner_is_refused_on_linux() {
+  export HB_OS=linux
+  write_config "HB_RUNNERS=on" "HB_RUNNERS_MACOS=on"
+  run "${HB}" config --check
+  assert_rc 1
+  assert_contains "${OUT}" "the native macOS runner needs macOS, and this is Linux"
+  export HB_OS=darwin
+  run "${HB}" config --check
+  assert_rc 0
+}
+
+test_runners_macos_commands_are_refused_on_linux() {
+  export HB_OS=linux
+  _rn
+  local sub
+  for sub in install uninstall status; do
+    run "${HB}" runners macos "${sub}"
+    assert_rc 1
+    assert_contains "${OUT}" "the native macOS runner needs macOS; this is Linux"
+  done
+  assert_eq "" "$(calls gh)" "nothing reached GitHub"
+}
+
+test_linux_ignores_a_macos_runner_directory() {
+  _need_jq || return 0
+  export HB_OS=linux
+  _rn
+  _macos_dir >/dev/null
+  stub_recording pgrep 'exit 0'
+  _up hb-demo-runner-1
+  _runs completed
+  echo $(($(date +%s) - 11 * 60)) >"${STATE_DIR}/runners-idle-since"
+  run "${HB}" runners autoscale
+  assert_rc 0
+  assert_eq "1" "$(_stops_called)"
+  assert_no_file "${HOME}/.heisenberg/demo/runner-macos/svc.calls" "the native runner's service was never touched"
+  assert_eq "" "$(calls pgrep)"
+}
+
+test_linux_runners_start_like_the_macs() {
+  _need_jq || return 0
+  export HB_OS=linux
+  _rn
+  _runs queued
+  run "${HB}" runners autoscale
+  assert_rc 0
+  assert_eq "2" "$(_runs_called)"
+  local r; r="$(calls docker | grep '^run ' | head -1)"
+  assert_contains "${r}" "--add-host host.docker.internal:host-gateway"
+  assert_contains "${r}" "-v /var/run/docker.sock:/var/run/docker.sock"
+  assert_contains "${r}" "-e HB_GUARD_REQUIRE_MOUNT=1"
+}
+
+test_runner_labels_follow_the_architecture() {
+  write_config
+  stub uname 'case "$1" in -m) echo x86_64 ;; -s) echo Linux ;; *) echo Linux ;; esac'
+  run "${HB}" config --get HB_RUNNERS_LABELS
+  assert_eq "self-hosted,linux,x64,hb-demo" "${OUT}"
+  stub uname 'case "$1" in -m) echo aarch64 ;; -s) echo Linux ;; *) echo Linux ;; esac'
+  run "${HB}" config --get HB_RUNNERS_LABELS
+  assert_eq "self-hosted,linux,arm64,hb-demo" "${OUT}"
+}
+
+test_runner_image_builds_for_either_architecture() {
+  # Static: the image builds only where Docker runs, and here nothing does.
+  local d; d="$(cat "${HB_HOME}/ci-runner/Dockerfile")"
+  assert_contains "${d}" 'arm64) arch=arm64; sha="${RUNNER_SHA256_ARM64}"'
+  assert_contains "${d}" 'amd64) arch=x64;   sha="${RUNNER_SHA256_X64}"'
+  assert_contains "${d}" 'actions-runner-linux-${arch}-${RUNNER_VERSION}.tar.gz'
+  assert_contains "${d}" 'sha256sum -c -'
+  assert_not_contains "${d}" "arch=arm64 signed-by" "apt sources pinned to one architecture"
+  assert_eq "$(sed -n 's/^HB_RUNNERS_SHA256_LINUX_X64="\${HB_RUNNERS_SHA256_LINUX_X64:-\(.*\)}"$/\1/p' "${HB_HOME}/lib/defaults.env")" \
+    "$(sed -n 's/^ARG RUNNER_SHA256_X64=//p' "${HB_HOME}/ci-runner/Dockerfile")" "the Dockerfile's fallback checksum must match the default"
+  assert_eq "$(sed -n 's/^HB_RUNNERS_SHA256_LINUX="\${HB_RUNNERS_SHA256_LINUX:-\(.*\)}"$/\1/p' "${HB_HOME}/lib/defaults.env")" \
+    "$(sed -n 's/^ARG RUNNER_SHA256_ARM64=//p' "${HB_HOME}/ci-runner/Dockerfile")"
+}
+
+test_entrypoint_passes_the_mount_requirement_to_the_hooks() {
+  assert_contains "$(grep -- '--preserve-env' "${HB_HOME}/ci-runner/entrypoint.sh")" "HB_GUARD_REQUIRE_MOUNT"
 }

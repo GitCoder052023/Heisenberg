@@ -1,13 +1,15 @@
 # ==============================================================================
-# Heisenberg -- the Mac's disk and the Docker VM's disk
+# Heisenberg -- the host's disk and Docker's disk
 # ==============================================================================
 # Measured with df by the state-probe container, not by node_exporter's
 # filesystem collector: through Docker Desktop's virtiofs the Mac's disk reports
 # a block size 256x its fragment size, and the collector multiplies by the wrong
-# one (it once read 23.9 TB free on a 494 GB disk). df gets it right.
+# one (it once read 23.9 TB free on a 494 GB disk). df gets it right, there and
+# on Docker Engine.
 #
-# disk="host" is the Mac's data volume (where HB_ROOT lives); disk="docker" is
-# the Docker VM's disk image, where every image, volume and log lives. A full
+# disk="host" is the host's own disk (where HB_ROOT lives: the Mac's data
+# volume, or the Linux server's); disk="docker" is where every image, volume and
+# log lives (Docker Desktop's VM disk image, or Docker Engine's data root). A full
 # Docker disk stops the app as surely as a crash.
 # ==============================================================================
 

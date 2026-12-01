@@ -143,6 +143,11 @@ test_obs_every_image_is_pinned_by_digest() {
 
 test_obs_every_service_is_hardened() {
   _obs_render "HB_REDIS=on"
+  _obs_assert_hardened
+}
+
+# The properties every render keeps, on whichever platform rendered it.
+_obs_assert_hardened() {
   local anchor s block
   anchor="$(sed -n '/^x-hardening:/,/^services:/p' <<<"${COMPOSE}")"
   assert_contains "${anchor}" "read_only: true"
@@ -164,6 +169,78 @@ test_obs_every_service_is_hardened() {
     assert_match "$(_obs_service "${s}")" 'user: "[1-9][0-9]*:' "${s} must run as non-root"
   done
   assert_contains "$(_obs_service state-probe)" "network_mode: none"
+  assert_not_contains "${COMPOSE}" "network_mode: host" "a container shares the host's network"
+}
+
+test_obs_hardening_holds_on_both_platforms() {
+  local os
+  for os in darwin linux; do
+    export HB_OS="${os}"
+    _obs_render "HB_REDIS=on" "HB_APP_METRICS_PATH=/metrics"
+    _obs_assert_hardened
+    assert_eq "1" "$(_obs_compose_code | grep -cF 'docker.sock')" "${os}: only the socket proxy mounts the Docker socket"
+    assert_not_contains "${COMPOSE}" "_edge" "${os}: joined the app's edge network"
+    local published; published="$(grep -A2 '^    ports:' <<<"${COMPOSE}" | grep -E '^\s+- ' || true)"
+    assert_eq "3" "$(wc -l <<<"${published}" | tr -d ' ')" "${os}: something else publishes a port"
+  done
+}
+
+test_obs_node_exporter_reports_the_linux_host() {
+  export HB_OS=linux
+  _obs_render
+  local ne; ne="$(_obs_service node-exporter)"
+  assert_contains "${ne}" "- /proc:/host/proc:ro"
+  assert_contains "${ne}" "- /sys:/host/sys:ro"
+  assert_contains "${ne}" "--path.procfs=/host/proc"
+  assert_contains "${ne}" "--path.sysfs=/host/sys"
+  assert_contains "${ne}" "--collector.meminfo"
+  assert_contains "${ne}" "--collector.cpu"
+  assert_contains "${ne}" "--collector.textfile.directory=/textfile"
+  assert_contains "${ne}" "node_textfile:/textfile:ro"
+  # Disks stay state-probe's, labelled: an unlabelled filesystem collector
+  # would land in every by-disk panel and rule.
+  assert_not_contains "${ne}" "collector.filesystem"
+  assert_not_contains "${ne}" ":/host/root"
+  assert_not_contains "${ne}" ":rw"
+  assert_contains "${ne}" "networks: [obs]"
+}
+
+test_obs_node_exporter_on_macos_serves_only_the_textfile() {
+  # On macOS /proc would be Docker Desktop's VM, not the Mac.
+  export HB_OS=darwin
+  _obs_render
+  local ne; ne="$(_obs_service node-exporter)"
+  assert_not_contains "${ne}" "/proc"
+  assert_not_contains "${ne}" "/sys"
+  assert_not_contains "${ne}" "--collector.cpu"
+  assert_contains "${ne}" "--collector.textfile.directory=/textfile"
+}
+
+test_obs_rerender_updates_the_tree_in_place_without_rsync() {
+  # The containers bind-mount these directories: a re-render must change what
+  # is in them, never swap them for new ones. And minimal Linux has no rsync.
+  stub_recording rsync 'exit 1'
+  _obs_render
+  local ino_cfg ino_prom ino_loki ino_secrets
+  _ino() { ls -di "$1" | awk '{ print $1 }'; }
+  ino_cfg="$(_ino "${OBS}/config")"; ino_prom="$(_ino "${OBS}/config/prometheus")"
+  ino_secrets="$(_ino "${OBS}/secrets")"; ino_loki="$(_ino "${OBS}/config/loki/loki.yml")"
+  _obs_render "HB_REDIS=on" "HB_APP_METRICS_PATH=/metrics"
+  assert_eq "${ino_cfg}" "$(_ino "${OBS}/config")" "config/ was replaced"
+  assert_eq "${ino_prom}" "$(_ino "${OBS}/config/prometheus")" "config/prometheus/ was replaced"
+  assert_eq "${ino_secrets}" "$(_ino "${OBS}/secrets")" "secrets/ was replaced"
+  assert_eq "${ino_loki}" "$(_ino "${OBS}/config/loki/loki.yml")" "an unchanged file was rewritten"
+  assert_contains "$(cat "${OBS}/config/prometheus/prometheus.yml")" "job_name: redis"
+  assert_file "${OBS}/config/prometheus/rules/redis.yml"
+  assert_file "${OBS}/secrets/redis-exporter/passwords.json"
+  assert_eq "700" "$(file_mode "${OBS}/secrets")"
+  assert_eq "644" "$(file_mode "${OBS}/secrets/redis-exporter/passwords.json")"
+  assert_eq "755" "$(file_mode "${OBS}/config/probe/state-probe.sh")"
+  _obs_render
+  assert_no_file "${OBS}/secrets/redis-exporter" "a directory no longer rendered was left behind"
+  assert_no_file "${OBS}/config/grafana/dashboards/app.json"
+  assert_eq "" "$(find "${OBS}" -name '*.hb-new')" "a temporary copy was left behind"
+  assert_eq "" "$(calls rsync)"
 }
 
 test_obs_only_the_socket_proxy_mounts_the_docker_socket() {

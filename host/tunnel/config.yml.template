@@ -12,7 +12,7 @@ tunnel: __TUNNEL_ID__
 credentials-file: __CREDENTIALS_FILE__
 
 # Local-only metrics (hb status, hb verify, the observability stack).
-metrics: 127.0.0.1:__METRICS_PORT__
+metrics: __METRICS_ADDR__:__METRICS_PORT__
 
 loglevel: info
 transport-loglevel: warn

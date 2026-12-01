@@ -50,10 +50,15 @@ cmd_verify() {
   # --- Exposure ----------------------------------------------------------------
   local mappings bad_maps
   mappings="$(for c in $(hb_compose_all ps -q 2>/dev/null); do "${HB_DOCKER_BIN}" port "${c}"; done)"
-  bad_maps="$(grep -v '127\.0\.0\.1:' <<<"${mappings}" | grep -v '^$' || true)"
-  if [[ -z "${bad_maps}" ]]; then _vok "every published port is on 127.0.0.1"; else _vbad "published beyond loopback: ${bad_maps//$'\n'/; }"; fi
+  local host_ip; host_ip="$(hb_container_host_ip)"
+  bad_maps="$(grep -v '127\.0\.0\.1:' <<<"${mappings}" | grep -v '^$' | { if [[ -n "${host_ip}" ]]; then grep -vF "${host_ip}:"; else cat; fi; } || true)"
+  if [[ -z "${bad_maps}" ]]; then
+    _vok "every published port is on 127.0.0.1${host_ip:+ (and the Docker bridge address ${host_ip}, for containers)}"
+  else
+    _vbad "published beyond loopback: ${bad_maps//$'\n'/; }"
+  fi
   local lan
-  lan="$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)"
+  lan="$(hb_lan_ip)"
   if [[ -n "${lan}" ]]; then
     if curl -s --max-time 2 -o /dev/null "http://${lan}:${HB_GATEWAY_PORT}/" 2>/dev/null; then
       _vbad "the gateway is reachable from the local network at ${lan}:${HB_GATEWAY_PORT}"

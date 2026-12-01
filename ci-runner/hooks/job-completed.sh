@@ -5,7 +5,7 @@
 # The runner calls this after every job (ACTIONS_RUNNER_HOOK_JOB_COMPLETED),
 # whether it passed, failed or was cancelled. Without it a cancelled job's
 # containers keep running and the build cache grows run after run until the
-# Mac has no room left for production.
+# machine has no room left for production.
 #
 # The cost of a wrong match here is production, so removal is deliberately
 # narrow and every rule below comes from something that went wrong:

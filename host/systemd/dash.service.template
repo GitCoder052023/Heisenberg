@@ -1,0 +1,20 @@
+# Heisenberg: the deployments dashboard for __APP_NAME__ (hb dash). Rendered by hb agents install dash.
+[Unit]
+Description=Heisenberg deployments dashboard for __APP_NAME__ (hb dash)
+
+[Service]
+Type=simple
+ExecStart="__NODE_BIN__" "__SERVER_TS__" --config "__CONFIG_FILE__"
+Environment="PATH=__PATH__"
+# Restarted if it exits.
+Restart=always
+RestartSec=10
+# A deploy started from the dashboard runs detached from it. systemd would
+# still stop it with the dashboard (it is in the same cgroup), so a restart
+# stops only the server's own process.
+KillMode=process
+StandardOutput=append:__LOG_DIR__/dash.log
+StandardError=append:__LOG_DIR__/dash.log
+
+[Install]
+WantedBy=default.target

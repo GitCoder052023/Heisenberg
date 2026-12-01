@@ -1,0 +1,19 @@
+# Heisenberg: loads the nftables table __TABLE__ for __APP_NAME__ at boot.
+# Rendered by `hb firewall apply`; removed by `hb firewall revert`.
+# nftables forgets its rules at boot; this one-shot unit loads them again,
+# before the network comes up (as the distributions' own nftables.service does).
+[Unit]
+Description=Heisenberg firewall rules for __APP_NAME__ (nftables table __TABLE__)
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart="__NFT_BIN__" -f "__RULES_FILE__"
+ExecStop="__NFT_BIN__" delete table inet __TABLE__
+
+[Install]
+WantedBy=sysinit.target

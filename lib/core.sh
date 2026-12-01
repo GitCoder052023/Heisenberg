@@ -95,12 +95,56 @@ hb_sha256() {
   if hb_have sha256sum; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
+# The machine's CPU architecture as GitHub Actions names it: arm64 or x64.
+hb_arch() {
+  local m; m="$(uname -m 2>/dev/null || echo unknown)"
+  case "${m}" in
+    arm64|aarch64) echo arm64 ;;
+    x86_64|amd64)  echo x64 ;;
+    *)             echo "${m}" ;;
+  esac
+}
+
 hb_cpu_count() {
   if hb_have nproc; then nproc; else sysctl -n hw.ncpu 2>/dev/null || echo 1; fi
 }
 
 # Free space, in KiB, on the disk holding a path (POSIX df on both userlands).
 hb_free_kb() { df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'; }
+
+# The install hint for a missing tool, per platform.
+hb_install_hint() {
+  if hb_is_macos; then
+    echo "brew install $1"
+  else
+    case "$1" in
+      cloudflared) echo "Install it from Cloudflare's package repository (pkg.cloudflare.com); see docs/linux.md." ;;
+      node)        echo "Install Node 22.18 or later (NodeSource, nvm or your distribution); see docs/linux.md." ;;
+      *)           echo "Install $1 with your distribution's package manager." ;;
+    esac
+  fi
+}
+
+# Where containers reach this machine, besides through 127.0.0.1.
+#
+# Docker Desktop (macOS, and Linux) delivers host.docker.internal to the host's
+# loopback, so ports published on 127.0.0.1 are enough. Docker Engine does not:
+# host.docker.internal (host-gateway) is the default bridge's gateway address,
+# and a port bound only to 127.0.0.1 refuses connections there -- measured, on
+# Engine 27. So on Engine, what containers must reach (the gateway's admin
+# port, cloudflared's metrics) is also bound to that address. It is a host-local
+# bridge address, and hb firewall drops it for anything not from a container.
+# Prints nothing where the loopback suffices. HB_CONTAINER_HOST_IP overrides.
+hb_container_host_ip() {
+  if [[ -n "${HB_CONTAINER_HOST_IP+set}" ]]; then printf '%s' "${HB_CONTAINER_HOST_IP}"; return 0; fi
+  hb_is_linux || return 0
+  local docker="${HB_DOCKER_BIN:-docker}" os ip
+  os="$("${docker}" info -f '{{.OperatingSystem}}' 2>/dev/null || true)"
+  [[ "${os}" == *"Docker Desktop"* ]] && return 0
+  ip="$("${docker}" network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)"
+  [[ "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s' "${ip}"
+  return 0
+}
 
 # Opens a URL in the desktop's browser. Fails when there is none (a server).
 hb_open_url() {

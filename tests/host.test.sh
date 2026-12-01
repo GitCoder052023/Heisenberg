@@ -125,6 +125,7 @@ test_firewall_apply_needs_root() {
 }
 
 test_harden_without_apply_changes_nothing() {
+  export HB_OS=darwin
   stub_recording pmset 'echo " autorestart          0"; echo " womp                 0"'
   stub_recording defaults 'exit 1'
   run "${HB}" harden
@@ -135,12 +136,14 @@ test_harden_without_apply_changes_nothing() {
 }
 
 test_harden_never_touches_sleep_unless_asked() {
+  export HB_OS=darwin
   stub pmset 'echo " sleep 10"'
   run "${HB}" harden --no-sleep
   assert_contains "${OUT}" "pmset -a sleep 0"
 }
 
 test_harden_apply_needs_root() {
+  export HB_OS=darwin
   run "${HB}" harden --apply
   assert_rc 1
   assert_contains "${OUT}" "needs root"

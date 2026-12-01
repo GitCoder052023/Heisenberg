@@ -68,8 +68,13 @@ trap cleanup EXIT
 trap "exit 130" INT TERM
 
 docker info >/dev/null 2>&1 || { echo "Docker is not running"; exit 2; }
+# lsof on macOS, ss on Linux.
+port_busy() {
+  if command -v lsof >/dev/null 2>&1; then lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+  else [[ -n "$(ss -Hltn "sport = :$1" 2>/dev/null)" ]]; fi
+}
 for p in 13000 19090 19093 18190 18191 18192; do
-  if lsof -nP -iTCP:"${p}" -sTCP:LISTEN >/dev/null 2>&1; then echo "port ${p} is busy"; exit 2; fi
+  if port_busy "${p}"; then echo "port ${p} is busy"; exit 2; fi
 done
 for project in "${APP_PROJECT}" "${OBS_PROJECT}"; do
   if [[ -n "$(docker ps -aq --filter "label=com.docker.compose.project=${project}")" ]]; then

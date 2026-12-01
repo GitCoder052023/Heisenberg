@@ -15,7 +15,7 @@ cmd_resume() {
     hb_compose up -d 2>&1 | hb_indent
     hb_info "app stack up ($(hb_current_tag) as app-$(hb_active_color))"
   fi
-  if [[ -f "$(hb_agent_plist tunnel)" ]]; then
+  if [[ -f "$(hb_agent_file tunnel)" ]]; then
     hb_agent_load tunnel
     if hb_tunnel_wait 60; then
       hb_info "tunnel connected"

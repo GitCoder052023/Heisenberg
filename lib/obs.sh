@@ -14,14 +14,16 @@
 # HOW IT REACHES THE APP STACK
 #   The gateway's admin listener (readiness, the app's metrics, nginx's
 #   stub_status) and cloudflared's metrics are reached the way an operator
-#   reaches them: through the Mac's loopback, as host.docker.internal:<port>.
+#   reaches them: through the host's loopback, as host.docker.internal:<port>.
 #   That name is pinned with extra_hosts (host-gateway) rather than left to
 #   Docker's DNS: once Docker's DNS servers are set by hand (a common fix for
 #   slow IPv6 lookups), the embedded resolver no longer knows the name, and
 #   every probe and scrape of the gateway fails with "no such host".
-#   Docker Desktop hands those connections to nginx from the edge network's
-#   gateway address, which is inside HB_SUBNET, so the admin server's `allow`
-#   admits them. Nothing here joins the app's edge network, on purpose: a
+#   Docker Desktop (macOS, and Linux) hands those connections to nginx from
+#   the edge network's gateway address, which is inside HB_SUBNET, so the admin
+#   server's `allow` admits them. Docker Engine on Linux resolves host-gateway
+#   to the host's bridge address instead, which reaches what listens there but
+#   not a port published on 127.0.0.1 only; docs/linux.md has what that needs. Nothing here joins the app's edge network, on purpose: a
 #   container there could talk to the app containers directly, past the
 #   gateway, and would pin the network so the app stack could not remove it;
 #   and this stack would not start until the app stack had. The one exception
@@ -133,7 +135,7 @@ _hb_obs_prometheus_yml() {
   cat <<EOF
 # Rendered by hb obs from heisenberg.json. Do not edit: rewritten by hb obs up.
 #
-# Every target is read-only. host.docker.internal is the Mac's loopback, where
+# Every target is read-only. host.docker.internal is the host's loopback, where
 # the gateway's admin port (${HB_ADMIN_PORT}) and cloudflared's metrics
 # (${HB_TUNNEL_METRICS_PORT}) answer only to this machine.
 
@@ -389,7 +391,7 @@ _hb_obs_render_config() {   # out-dir
 
 # Secrets are readable by each container's own uid, which differs per image and
 # is not this account, so files are 644 -- inside secrets/, which is 700, inside
-# HB_RENDERED, which is 700: no other account on the Mac can reach them. Each
+# HB_RENDERED, which is 700: no other account on the machine can reach them. Each
 # service mounts only its own directory.
 _hb_obs_render_secrets() {   # out-dir
   local out="$1"
@@ -414,6 +416,51 @@ _hb_obs_render_secrets() {   # out-dir
   find "${out}" -type f -exec chmod 644 {} +
 }
 
+# node-exporter serves state-probe's textfile everywhere. On Linux it also
+# reports the host itself -- CPU, memory, load and pressure stall -- from the
+# host's /proc and /sys, mounted read-only: containers share the host's kernel,
+# so those files ARE the machine. On macOS the same files would describe Docker
+# Desktop's VM, not the Mac, and a dashboard reading them as the Mac's would
+# mislead, so there it serves the textfile alone.
+#
+# No filesystem collector on either: disks come from state-probe's df, labelled
+# disk="host"|"docker", which the rules and dashboards group by; a second,
+# unlabelled set of node_filesystem_* series would land in those groups. Hence
+# no / mount (--path.rootfs) either. /proc is the host's own procfs instance,
+# so no pid: host is needed to read it.
+_hb_obs_node_exporter() {
+  cat <<EOF
+  node-exporter:
+    <<: *hardening
+    image: $(_hb_yq "${HB_OBS_IMAGE_NODE_EXPORTER}")
+    user: "65534:65534"
+    command:
+      - --collector.disable-defaults
+      - --collector.textfile
+      - --collector.textfile.directory=/textfile
+EOF
+  if hb_is_linux; then
+    cat <<'EOF'
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.loadavg
+      - --collector.pressure
+      - --collector.vmstat
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+    volumes:
+      - node_textfile:/textfile:ro
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+EOF
+  else
+    cat <<'EOF'
+    volumes:
+      - node_textfile:/textfile:ro
+EOF
+  fi
+}
+
 _hb_obs_compose_yml() {
   local dir="${HB_OBS_DIR}" redis=0
   hb_is_on "${HB_REDIS}" && redis=1
@@ -434,7 +481,7 @@ _hb_obs_compose_yml() {
 # THE SECURITY PROPERTIES THIS FILE KEEPS
 #   1. Only Grafana, Prometheus and Alertmanager publish, and only on 127.0.0.1.
 #   2. Nothing joins the app's edge network; the gateway's admin port and the
-#      tunnel's metrics are reached through the Mac's loopback. Only
+#      tunnel's metrics are reached through the host's loopback. Only
 #      redis-exporter joins the app's internal network, to reach Redis.
 #   3. No container mounts the Docker socket except docker-socket-proxy, which
 #      answers read-only GETs and refuses everything else.
@@ -474,7 +521,7 @@ services:
     ports:
       - "127.0.0.1:${HB_PROMETHEUS_PORT}:9090"
     # obs: the exporters. obs_egress: host.docker.internal, for the gateway's
-    # admin port and cloudflared's metrics on the Mac's loopback.
+    # admin port and cloudflared's metrics on the host's loopback.
     networks: [obs, obs_egress]
     extra_hosts: ["host.docker.internal:host-gateway"]
     mem_limit: 512m
@@ -649,7 +696,7 @@ services:
     cpus: 0.5
     pids_limit: 64
 
-  # Free space on the Mac's disk and the Docker VM's disk, and what hb deploy,
+  # Free space on the host's disk and Docker's disk, and what hb deploy,
   # rollback and pause left in HB_STATE, every 30s, as a textfile node-exporter
   # serves. See observability/probe/state-probe.sh for why df and not
   # node_exporter's own filesystem collector.
@@ -669,23 +716,14 @@ services:
     cpus: 0.1
     pids_limit: 16
 
-  node-exporter:
-    <<: *hardening
-    image: $(_hb_yq "${HB_OBS_IMAGE_NODE_EXPORTER}")
-    user: "65534:65534"
-    command:
-      - --collector.disable-defaults
-      - --collector.textfile
-      - --collector.textfile.directory=/textfile
-    volumes:
-      - node_textfile:/textfile:ro
+$(_hb_obs_node_exporter)
     networks: [obs]
     depends_on: [state-probe]
     mem_limit: 48m
     cpus: 0.25
     pids_limit: 32
 
-  # nginx's stub_status, from the gateway's admin port on the Mac's loopback.
+  # nginx's stub_status, from the gateway's admin port on the host's loopback.
   nginx-exporter:
     <<: *hardening
     image: $(_hb_yq "${HB_OBS_IMAGE_NGINX_EXPORTER}")
@@ -787,8 +825,50 @@ hb_obs_render() {
   # bind-mount these directories, and a mount keeps pointing at the inode it
   # was given -- a renamed-away directory -- not at whatever now has its name.
   mkdir -p "${dir}"
-  rsync -a --delete --checksum "${next}/" "${dir}/"
+  _hb_obs_mirror "${next}" "${dir}"
   rm -rf "${next}"
+}
+
+# Makes DEST hold exactly what SRC holds, in place: what rsync -a --delete
+# --checksum did, without rsync, which minimal Linux installs lack.
+#   * Directories are created or kept, never replaced, so every bind mount of
+#     one keeps seeing it; their modes follow SRC (secrets/ stays 700).
+#   * A file is rewritten only when its content differs, through a temporary
+#     copy renamed over it, so a reader sees the old file or the new, never
+#     half of one. Its mode follows SRC either way.
+#   * What SRC no longer has is removed: a feature turned off (Redis, the app's
+#     metrics) must not leave its rules, dashboards or password behind.
+# Names are rendered by hb itself, but are still passed NUL-separated.
+_hb_obs_same() {   # a b: same content (cmp is in diffutils, not on every install)
+  [[ -f "$2" ]] || return 1
+  if hb_have cmp; then cmp -s "$1" "$2"; else [[ "$(hb_sha256 "$1")" == "$(hb_sha256 "$2")" ]]; fi
+}
+
+_hb_obs_mirror() {   # src dest
+  local src="$1" dest="$2" rel f
+  while IFS= read -r -d '' rel; do
+    rel="${rel#"${src}"}"; rel="${rel#/}"
+    [[ -n "${rel}" ]] || continue
+    if [[ -d "${src}/${rel}" ]]; then
+      [[ -d "${dest}/${rel}" ]] || { rm -rf "${dest:?}/${rel}"; mkdir -p "${dest}/${rel}"; }
+      chmod "$(hb_file_mode "${src}/${rel}")" "${dest}/${rel}"
+    else
+      f="${dest}/${rel}"
+      [[ ! -d "${f}" ]] || rm -rf "${f}"
+      if ! _hb_obs_same "${src}/${rel}" "${f}"; then
+        cp -p "${src}/${rel}" "${f}.hb-new"
+        mv -f "${f}.hb-new" "${f}"
+      fi
+      chmod "$(hb_file_mode "${src}/${rel}")" "${f}"
+    fi
+  done < <(find "${src}" -print0)
+  # Deepest first, so a directory is emptied before it is looked at.
+  while IFS= read -r -d '' rel; do
+    rel="${rel#"${dest}"}"; rel="${rel#/}"
+    [[ -n "${rel}" ]] || continue
+    [[ -e "${src}/${rel}" ]] || rm -rf "${dest:?}/${rel}"
+  done < <(find "${dest}" -depth -print0)
+  chmod "$(hb_file_mode "${src}")" "${dest}"
 }
 
 # --- Validation ------------------------------------------------------------------------

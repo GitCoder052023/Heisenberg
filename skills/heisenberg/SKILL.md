@@ -172,7 +172,7 @@ file. It never changes or deletes the old files itself.
 7. **Never force a commit marked failed** to make a problem go away; find why
    it failed first.
 8. Do not run `hb agents`, `hb tunnel setup`, `hb firewall`, `hb harden
-   --apply` or `hb init --force` unless asked: they change the Mac itself.
+   --apply` or `hb init --force` unless asked: they change the machine itself.
 
 ## Command reference
 

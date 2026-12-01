@@ -1,5 +1,5 @@
 # hb-command: tunnel
-# hb-summary: Connect HB_SERVER_NAME to this Mac through a Cloudflare Tunnel
+# hb-summary: Connect HB_SERVER_NAME to this machine through a Cloudflare Tunnel
 # hb-config:  required
 # hb-usage:   hb tunnel setup | status | run
 # hb-help:    setup   create (or reuse) the tunnel tunnel.name, write its
@@ -9,7 +9,7 @@
 # hb-help:    status  connections registered with Cloudflare right now
 # hb-help:    run     run the tunnel in the foreground (debugging; the agent normally does it)
 # hb-help:
-# hb-help:    Nothing on this Mac listens on a routable address: cloudflared dials
+# hb-help:    Nothing on this machine listens on a routable address: cloudflared dials
 # hb-help:    out, and Cloudflare sends requests back down that connection.
 
 hb_use host
@@ -35,11 +35,11 @@ _tunnel_status() {
 }
 
 _tunnel_setup() {
-  local cf; cf="$(hb_resolve_bin "${HB_CLOUDFLARED_BIN}" "brew install cloudflared")"
+  local cf; cf="$(hb_resolve_bin "${HB_CLOUDFLARED_BIN}" "$(hb_install_hint cloudflared)")"
 
   hb_step "Preflight"
   if [[ ! -f "${HB_TUNNEL_DIR}/cert.pem" ]]; then
-    hb_fail "this Mac is not signed in to Cloudflare yet. Run this yourself (it opens a browser):
+    hb_fail "$(hb_host_noun) is not signed in to Cloudflare yet. Run this yourself (it opens a browser):
         cloudflared tunnel login
     pick the zone ${HB_SERVER_NAME#*.} (or its parent), then run hb tunnel setup again."
   fi
@@ -60,14 +60,14 @@ _tunnel_setup() {
   fi
   [[ -n "${id}" ]] || hb_fail "could not find the id of tunnel ${HB_TUNNEL_NAME}"
   local creds="${HB_TUNNEL_DIR}/${id}.json"
-  [[ -f "${creds}" ]] || hb_fail "the tunnel's credentials are not on this Mac (${creds}). If it was created elsewhere, copy that file here, or delete the tunnel and run setup again."
+  [[ -f "${creds}" ]] || hb_fail "the tunnel's credentials are not on $(hb_host_noun) (${creds}). If it was created elsewhere, copy that file here, or delete the tunnel and run setup again."
   chmod 600 "${creds}"
   hb_info "id ${id}, credentials ${creds} (mode 600)"
 
   hb_step "Configuration"
   hb_render_template "${HB_HOME}/host/tunnel/config.yml.template" "${HB_TUNNEL_CONFIG}" \
     __APP_NAME__ "${HB_APP_NAME}" __TUNNEL_ID__ "${id}" __CREDENTIALS_FILE__ "${creds}" \
-    __METRICS_PORT__ "${HB_TUNNEL_METRICS_PORT}" __SERVER_NAME__ "${HB_SERVER_NAME}" \
+    __METRICS_ADDR__ "$(hb_tunnel_metrics_addr)" __METRICS_PORT__ "${HB_TUNNEL_METRICS_PORT}" __SERVER_NAME__ "${HB_SERVER_NAME}" \
     __GATEWAY_PORT__ "${HB_GATEWAY_PORT}"
   "${cf}" tunnel --config "${HB_TUNNEL_CONFIG}" ingress validate 2>&1 | hb_indent
   hb_info "${HB_TUNNEL_CONFIG}"

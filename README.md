@@ -1,18 +1,19 @@
 # Heisenberg
 
-**Production-grade self-hosting for your backend, on a Mac you already own.**
+**Production-grade self-hosting for your backend, on a Mac or Linux machine you already own.**
 
 Early on, a startup's backend fits on one machine and a cloud bill is money
-better spent elsewhere. Heisenberg runs your Dockerised backend on a Mac behind
-a Cloudflare Tunnel, with the parts of a real production setup that usually
-come later: zero-downtime deploys that roll themselves back, a hardened gateway,
-deploys gated on CI, monitoring and alerts. When you outgrow the Mac, the same
-deploy model moves with you to a server.
+better spent elsewhere. Heisenberg runs your Dockerised backend on a Mac or a
+Linux box (a spare PC, a home server, a cheap VPS) behind a Cloudflare Tunnel,
+with the parts of a real production setup that usually come later:
+zero-downtime deploys that roll themselves back, a hardened gateway, deploys
+gated on CI, monitoring and alerts. When you outgrow the machine, the same
+deploy model moves with you to a bigger one.
 
 ```bash
 hb init          # describe your app in heisenberg.json
-hb doctor        # is this Mac ready?
-hb tunnel setup  # api.example.com -> this Mac, no open ports
+hb doctor        # is this machine ready?
+hb tunnel setup  # api.example.com -> this machine, no open ports
 hb deploy        # build, prove, cut over, watch, or roll back
 ```
 
@@ -22,7 +23,7 @@ hb deploy        # build, prove, cut over, watch, or roll back
 
 ## What you get
 
-- **Nothing exposed.** The Mac dials out to Cloudflare, so there are no open
+- **Nothing exposed.** The machine dials out to Cloudflare, so there are no open
   ports, no static IP, and your home address never appears in DNS. Only the
   gateway publishes a port, and only on `127.0.0.1`.
 - **Zero-downtime blue/green deploys.** The new version starts beside the old
@@ -44,19 +45,19 @@ hb deploy        # build, prove, cut over, watch, or roll back
 - **An env policy** (`NODE_ENV` required and never `development`,
   `DATABASE_URL` never `localhost`, ...) checked before every deploy and again inside the container at every
   start, so production never boots with development settings.
-- **Shares the Mac politely.** A resource governor gives the backend whatever
+- **Shares the machine politely.** A resource governor gives the backend whatever
   CPU the person at the keyboard isn't using.
 - **Planned downtime.** `hb pause` takes the backend offline on purpose. With
   the optional edge Worker, visitors get a clean 503 with Retry-After instead
   of an error page, and the uptime check knows not to alert.
 - **Monitoring.** Prometheus, Loki, Grafana and Alertmanager → Telegram, with
   alert rules and dashboards (`hb obs`).
-- **Free CI.** Optional self-hosted GitHub Actions runners on the same Mac,
+- **Free CI.** Optional self-hosted GitHub Actions runners on the same machine,
   started only while GitHub has work queued (`hb runners`).
 - **A deployments dashboard.** `hb dash` shows every commit from push to live:
   its CI with the failing tests pulled to the top, each deploy stage by stage,
   production's state and the runners, with buttons for deploy, rollback and
-  the rest. On this Mac only, behind a token.
+  the rest. On this machine only, behind a token.
 - **Made for AI agents too.** `hb mcp` is an MCP server that lets Claude Code
   or any MCP client read production and drive deploys and rollbacks through
   the same gates, and `hb skill install` gives agents a skill that knows how
@@ -64,16 +65,25 @@ hb deploy        # build, prove, cut over, watch, or roll back
 
 ## Requirements
 
-- A Mac with Apple Silicon running macOS 14 or later (Intel Macs should work but are untested)
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- **macOS** 14 or later on Apple Silicon (Intel Macs should work but are
+  untested) with [Docker Desktop](https://www.docker.com/products/docker-desktop/),
+  **or Linux** with systemd (Ubuntu 22.04+, Debian 12+, Fedora, Arch...) with
+  [Docker Engine](https://docs.docker.com/engine/install/) and its compose plugin
 - A domain on [Cloudflare](https://www.cloudflare.com/) (the free plan is enough) and `cloudflared`
 - Your backend as a Docker image (see [the app contract](#the-app-contract))
-- Optional: `gh` (CI gate, incident issues), `node` (resource governor; 22.18
-  or later for the dashboard and the MCP server)
+- `node` 22.18 or later: optional on macOS (resource governor, dashboard, MCP
+  server), required on Linux, where hb also reads its manifest with it
+- Optional: `gh` (CI gate, incident issues, runners)
+
+On macOS:
 
 ```bash
 brew install cloudflared gh node
 ```
+
+On Linux, install Docker Engine, Node, `cloudflared` and `gh` from their
+vendors' packages; [docs/linux.md](docs/linux.md) walks through it, including
+the one `loginctl` setting that keeps hb's agents running without a login.
 
 ## Install
 
@@ -122,19 +132,20 @@ hosted database, and any outside APIs.
 ```
  visitor --https--> Cloudflare edge (TLS, WAF, DDoS)  - - optional edge Worker
                           ^
-                          |  outbound tunnel, dialled by cloudflared on the Mac
+                          |  outbound tunnel, dialled by cloudflared on the host
                           v
- +----------------------------- your Mac -------------------------------+
- |  cloudflared --> 127.0.0.1:8090                                       |
- |                    |                                                  |
- |   +------ compose project hb-<app> -----------------------------+     |
- |   |  nginx  (the only published port, on loopback)              |     |
- |   |    +--> app-blue   <- live                                  |     |
- |   |    +--> app-green  <- the next release, proved before cutover|    |
- |   |  redis  (optional; internal network, nothing published)     |     |
- |   +-------------------------------------------------------------+     |
- |  launchd agents: tunnel, watcher (auto-deploy), governor              |
- +-----------------------------------------------------------------------+
+ +---------------------- your Mac or Linux box ----------------------------+
+ |  cloudflared --> 127.0.0.1:8090                                         |
+ |                    |                                                    |
+ |   +------ compose project hb-<app> -------------------------------+     |
+ |   |  nginx  (the only published port, on loopback)                |     |
+ |   |    +--> app-blue   <- live                                    |     |
+ |   |    +--> app-green  <- the next release, proved before cutover |     |
+ |   |  redis  (optional; internal network, nothing published)       |     |
+ |   +---------------------------------------------------------------+     |
+ |  agents (launchd on macOS, systemd on Linux): tunnel, watcher,          |
+ |  governor, and optionally the dashboard                                 |
+ +-------------------------------------------------------------------------+
 ```
 
 More in [docs/architecture.md](docs/architecture.md); every deploy gate is
@@ -145,7 +156,7 @@ explained in [docs/deploys.md](docs/deploys.md).
 | | |
 | --- | --- |
 | `hb init` | Create `heisenberg.json` and the secrets file |
-| `hb doctor` | Check the Mac: Docker and its VM size, disk, tools, ports, power, tunnel |
+| `hb doctor` | Check the machine: Docker, memory, disk, tools, ports, power or lingering, tunnel |
 | `hb config` | Show, `--check` or `--migrate` the settings |
 | `hb policy` | Check the secrets file against its env policy |
 | `hb render` | Render the stack's config and `--check` it with real nginx and compose |
@@ -235,14 +246,15 @@ The model, and what Heisenberg does and does not protect against, is in
 
 ## Know the limits
 
-Heisenberg is honest about what one Mac can be:
+Heisenberg is honest about what one machine can be:
 
 - **One machine, no redundancy.** A dead disk or a long power cut is an outage.
   Keep your data in a managed database, or back it up.
-- **The backend is offline while the Mac sleeps or is off.** Use `hb pause`
+- **The backend is offline while the machine sleeps or is off.** Use `hb pause`
   when that is planned.
-- **After a reboot, Docker Desktop starts only once someone logs in**, and with
-  FileVault on, macOS cannot log in by itself.
+- **On a Mac, Docker Desktop starts only once someone logs in after a reboot**,
+  and with FileVault on, macOS cannot log in by itself. On Linux, Docker Engine
+  starts at boot, and hb's agents do too once lingering is on.
 - **A home uplink is slow outbound.** Every response travels through it.
 - **A fanless laptop slows down under sustained load.** Size from a load test,
   not from the core count.
